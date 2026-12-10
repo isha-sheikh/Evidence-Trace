@@ -1,0 +1,245 @@
+"""SQLAlchemy ORM models for EvidenceTrace."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.session import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_uuid() -> str:
+    return str(uuid.uuid4())
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    full_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    organization: Mapped[str] = mapped_column(String(150), nullable=False, default="Digital Forensics Unit")
+    badge_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="Investigator")
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    onboarding_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    analytics_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tokens_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuthToken(Base):
+    __tablename__ = "auth_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_type: Mapped[str] = mapped_column(String(32), nullable=False)  # email_verify | password_reset
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class RevokedToken(Base):
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ForensicCase(Base):
+    __tablename__ = "cases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    case_number: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="OPEN")
+    priority: Mapped[str] = mapped_column(String(24), nullable=False, default="MEDIUM")
+    owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    owner: Mapped[User] = relationship("User", foreign_keys=[owner_id])
+    members: Mapped[list["CaseMember"]] = relationship("CaseMember", back_populates="case", cascade="all, delete-orphan")
+
+
+class CaseMember(Base):
+    __tablename__ = "case_members"
+    __table_args__ = (UniqueConstraint("case_id", "user_id", name="uq_case_member"),)
+
+    case_id: Mapped[str] = mapped_column(String(36), ForeignKey("cases.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    case_role: Mapped[str] = mapped_column(String(32), nullable=False, default="Investigator")
+    assigned_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    case: Mapped[ForensicCase] = relationship("ForensicCase", back_populates="members")
+    user: Mapped[User] = relationship("User", foreign_keys=[user_id])
+
+
+class EvidenceItem(Base):
+    __tablename__ = "evidence_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    evidence_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(String(36), ForeignKey("cases.id", ondelete="RESTRICT"), nullable=False, index=True)
+    parent_evidence_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("evidence_items.id", ondelete="RESTRICT"), nullable=True)
+    root_evidence_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("evidence_items.id", ondelete="RESTRICT"), nullable=True)
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    evidence_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    minio_bucket: Mapped[str] = mapped_column(String(128), nullable=False)
+    minio_object_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    encryption_alg: Mapped[str] = mapped_column(String(32), nullable=False, default="AES-256-GCM")
+    encryption_iv_b64: Mapped[str] = mapped_column(String(64), nullable=False)
+    purpose: Mapped[str] = mapped_column(Text, nullable=False)
+    derivation_operation: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    custody_status: Mapped[str] = mapped_column(String(32), nullable=False, default="REGISTERED")
+    current_custodian_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    registered_by_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    case: Mapped[ForensicCase] = relationship("ForensicCase", foreign_keys=[case_id])
+    current_custodian: Mapped[User] = relationship("User", foreign_keys=[current_custodian_id])
+    registered_by: Mapped[User] = relationship("User", foreign_keys=[registered_by_id])
+
+
+class EvidenceLineage(Base):
+    __tablename__ = "evidence_lineage"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    parent_evidence_id: Mapped[str] = mapped_column(String(36), ForeignKey("evidence_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    child_evidence_id: Mapped[str] = mapped_column(String(36), ForeignKey("evidence_items.id", ondelete="RESTRICT"), unique=True, nullable=False)
+    parent_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    child_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    operation: Mapped[str] = mapped_column(String(128), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    performed_by_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    performed_by: Mapped[User] = relationship("User", foreign_keys=[performed_by_id])
+
+
+class CustodyEvent(Base):
+    __tablename__ = "custody_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    evidence_id: Mapped[str] = mapped_column(String(36), ForeignKey("evidence_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    sender_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    receiver_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    location: Mapped[str] = mapped_column(String(255), nullable=False)
+    purpose: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledgement_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    sender: Mapped[User] = relationship("User", foreign_keys=[sender_id])
+    receiver: Mapped[User] = relationship("User", foreign_keys=[receiver_id])
+
+
+class AccessAuditLog(Base):
+    __tablename__ = "access_audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    evidence_id: Mapped[str] = mapped_column(String(36), ForeignKey("evidence_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    action: Mapped[str] = mapped_column(String(24), nullable=False, index=True)  # VIEW|DOWNLOAD|DERIVE|TRANSFER|EXPORT
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    user: Mapped[User] = relationship("User", foreign_keys=[user_id])
+
+
+class VerificationLog(Base):
+    __tablename__ = "verification_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    evidence_id: Mapped[str] = mapped_column(String(36), ForeignKey("evidence_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    verified_by_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    uploaded_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    computed_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    registered_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    result: Mapped[str] = mapped_column(String(32), nullable=False)  # VERIFIED_MATCH | MISMATCH_MODIFIED
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    verified_by: Mapped[User] = relationship("User", foreign_keys=[verified_by_id])
+
+
+class BlockchainTransaction(Base):
+    __tablename__ = "blockchain_transactions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    tx_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    block_number: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    previous_tx_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    actor_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    channel_name: Mapped[str] = mapped_column(String(64), nullable=False, default="evidencechannel")
+    chaincode_name: Mapped[str] = mapped_column(String(64), nullable=False, default="evidencetrace")
+    mode: Mapped[str] = mapped_column(String(24), nullable=False)  # fabric | simulation
+    payload_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    signature: Mapped[str] = mapped_column(String(256), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    actor: Mapped[User] = relationship("User", foreign_keys=[actor_id])
+
+
+class TelemetryEvent(Base):
+    __tablename__ = "telemetry_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)  # analytics | error
+    event_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    route: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

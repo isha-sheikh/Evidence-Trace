@@ -1,0 +1,116 @@
+"""Application configuration with fail-closed production secret validation."""
+
+from __future__ import annotations
+
+import base64
+import os
+import secrets
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+_EPHEMERAL_DEV_JWT = secrets.token_urlsafe(48)
+_EPHEMERAL_DEV_AES = base64.b64encode(os.urandom(32)).decode("ascii")
+_EPHEMERAL_DEV_HMAC = secrets.token_hex(32)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    APP_ENV: Literal["development", "test", "production"] = "development"
+    APP_NAME: str = "EvidenceTrace"
+    APP_VERSION: str = "1.0.0"
+    API_V1_PREFIX: str = "/api/v1"
+
+    FRONTEND_URL: str = "http://localhost:5173"
+    ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    TRUST_PROXY_HEADERS: bool = False
+
+    DATABASE_URL: str = "sqlite:///./evidencetrace_dev.db"
+
+    JWT_SECRET_KEY: str = Field(default=_EPHEMERAL_DEV_JWT)
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    EMAIL_VERIFY_TOKEN_EXPIRE_HOURS: int = 24
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
+
+    AES_256_MASTER_KEY_B64: str = Field(default=_EPHEMERAL_DEV_AES)
+
+    STORAGE_BACKEND: Literal["minio", "local"] = "local"
+    MINIO_ENDPOINT: str = "localhost:9000"
+    MINIO_ACCESS_KEY: str = ""
+    MINIO_SECRET_KEY: str = ""
+    MINIO_BUCKET_NAME: str = "evidencetrace-vault"
+    MINIO_SECURE: bool = False
+    LOCAL_VAULT_DIR: str = "./local_vault"
+    MAX_UPLOAD_SIZE_BYTES: int = 50 * 1024 * 1024  # 50 MiB
+
+    FABRIC_MODE: Literal["fabric", "simulation"] = "simulation"
+    FABRIC_GATEWAY_URL: str = "http://localhost:8090"
+    FABRIC_GATEWAY_API_KEY: str = ""
+    FABRIC_CHANNEL_NAME: str = "evidencechannel"
+    FABRIC_CHAINCODE_NAME: str = "evidencetrace"
+    FABRIC_MSP_ID: str = "ForensicsOrg1MSP"
+    FABRIC_LEDGER_SIGNING_KEY: str = Field(default=_EPHEMERAL_DEV_HMAC)
+
+    EMAIL_MODE: Literal["smtp", "outbox"] = "outbox"
+    EMAIL_OUTBOX_DIR: str = "./email_outbox"
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 1025
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = "noreply@evidencetrace.local"
+    SMTP_USE_TLS: bool = False
+
+    RATE_LIMIT_REQUESTS_PER_MINUTE: int = 120
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 15
+    UPLOAD_RATE_LIMIT_PER_MINUTE: int = 30
+
+    @field_validator("ALLOWED_ORIGINS")
+    @classmethod
+    def validate_origins(cls, v: str) -> str:
+        return v.strip()
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def aes_master_key(self) -> bytes:
+        raw = base64.b64decode(self.AES_256_MASTER_KEY_B64)
+        if len(raw) != 32:
+            raise ValueError("AES_256_MASTER_KEY_B64 must decode to exactly 32 bytes (256 bits).")
+        return raw
+
+    @model_validator(mode="after")
+    def enforce_production_security(self) -> "Settings":
+        # Validate AES key even in dev/test
+        _ = self.aes_master_key
+
+        if self.APP_ENV == "production":
+            if "CHANGE_ME" in self.JWT_SECRET_KEY or len(self.JWT_SECRET_KEY) < 32:
+                raise ValueError("Production requires a strong JWT_SECRET_KEY (>= 32 chars).")
+            if "CHANGE_ME" in self.AES_256_MASTER_KEY_B64:
+                raise ValueError("Production requires a real AES_256_MASTER_KEY_B64.")
+            if self.DATABASE_URL.startswith("sqlite"):
+                raise ValueError("Production requires PostgreSQL DATABASE_URL.")
+            if self.STORAGE_BACKEND != "minio":
+                raise ValueError("Production requires STORAGE_BACKEND=minio.")
+            if not self.MINIO_ACCESS_KEY or not self.MINIO_SECRET_KEY:
+                raise ValueError("Production requires MINIO_ACCESS_KEY and MINIO_SECRET_KEY.")
+            if "*" in self.cors_origins:
+                raise ValueError("Wildcard CORS origins are forbidden in production.")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
