@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import authorized_evidence_ids_stmt, get_current_user
+from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user
 from app.core.config import get_settings
 from app.db.models import BlockchainTransaction, CustodyEvent, User, VerificationLog
 from app.db.session import get_db
@@ -85,3 +85,18 @@ def list_blockchain_transactions(
 
     txs = db.execute(stmt.order_by(BlockchainTransaction.block_number.desc()).limit(300)).scalars().all()
     return [_tx_to_response(db, tx) for tx in txs]
+
+
+@router.get("/fabric/health")
+def fabric_gateway_health(current_user: User = Depends(get_current_user)) -> dict:
+    return BlockchainService().probe_fabric_gateway()
+
+
+@router.get("/fabric/evaluate/{evidence_id}")
+def evaluate_evidence_on_fabric(
+    evidence_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _ = get_authorized_evidence(db, evidence_id, current_user, require_modify=False)
+    return BlockchainService().evaluate_evidence_on_fabric(evidence_id)

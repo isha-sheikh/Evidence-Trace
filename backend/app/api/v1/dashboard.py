@@ -1,4 +1,4 @@
-"""Dashboard aggregation endpoints (Module 7: real metrics, charts & activity feed)."""
+"""Dashboard aggregation endpoints (Module 1: live metrics, charts, security alerts, storage & ledger status)."""
 
 from __future__ import annotations
 
@@ -10,16 +10,20 @@ from app.api.deps import authorized_evidence_ids_stmt, get_current_user
 from app.core.config import get_settings
 from app.db.models import (
     AccessAuditLog,
+    ApprovalRequest,
     BlockchainTransaction,
     CaseMember,
     CustodyEvent,
     EvidenceItem,
     EvidenceLineage,
     ForensicCase,
+    Notification,
+    SecurityAuditLog,
     User,
     VerificationLog,
 )
 from app.db.session import get_db
+from app.services.storage import EvidenceStorageService
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -49,12 +53,21 @@ def get_dashboard_summary(
             ForensicCase.status.in_(["OPEN", "IN_PROGRESS", "UNDER_REVIEW"]),
         )
     ).scalar_one()
+    closed_cases = db.execute(
+        select(func.count(ForensicCase.id)).where(
+            ForensicCase.id.in_(case_filter),
+            ForensicCase.status == "CLOSED",
+        )
+    ).scalar_one()
 
     total_evidence = db.execute(select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter))).scalar_one()
     original_evidence = db.execute(
         select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter), EvidenceItem.generation == 0)
     ).scalar_one()
     derivative_evidence = total_evidence - original_evidence
+    legal_hold_count = db.execute(
+        select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter), EvidenceItem.legal_hold.is_(True))
+    ).scalar_one()
 
     pending_transfers = db.execute(
         select(func.count(CustodyEvent.id)).where(
@@ -83,7 +96,6 @@ def get_dashboard_summary(
         select(func.count(EvidenceLineage.id)).where(EvidenceLineage.child_evidence_id.in_(ev_filter))
     ).scalar_one()
 
-    # Evidence by type breakdown
     type_rows = db.execute(
         select(EvidenceItem.evidence_type, func.count(EvidenceItem.id))
         .where(EvidenceItem.id.in_(ev_filter))
@@ -91,7 +103,6 @@ def get_dashboard_summary(
     ).all()
     evidence_by_type = [{"type": t, "count": c} for t, c in type_rows]
 
-    # Audit action breakdown (VIEW, DOWNLOAD, DERIVE, TRANSFER, EXPORT)
     audit_rows = db.execute(
         select(AccessAuditLog.action, func.count(AccessAuditLog.id))
         .where(AccessAuditLog.evidence_id.in_(ev_filter))
@@ -103,7 +114,6 @@ def get_dashboard_summary(
         for act in ("VIEW", "DOWNLOAD", "DERIVE", "TRANSFER", "EXPORT")
     ]
 
-    # Recent audit events
     recent_audits = db.execute(
         select(AccessAuditLog)
         .where(AccessAuditLog.evidence_id.in_(ev_filter))
@@ -125,7 +135,6 @@ def get_dashboard_summary(
             "created_at": log.created_at.isoformat(),
         })
 
-    # Recent verification logs
     recent_verifies = db.execute(
         select(VerificationLog)
         .where(VerificationLog.evidence_id.in_(ev_filter))
@@ -160,10 +169,44 @@ def get_dashboard_summary(
             )
         ).scalar_one()
 
+    # Security alerts (recent failed/denied events or integrity mismatches)
+    sec_stmt = select(SecurityAuditLog).where(SecurityAuditLog.outcome.in_(["FAILURE", "DENIED"]))
+    if not is_privileged:
+        sec_stmt = sec_stmt.where(
+            or_(SecurityAuditLog.user_id == current_user.id, SecurityAuditLog.entity_id.in_(ev_filter))
+        )
+    sec_alerts_rows = db.execute(sec_stmt.order_by(SecurityAuditLog.created_at.desc()).limit(6)).scalars().all()
+    security_alerts = [
+        {
+            "id": s.id,
+            "event_type": s.event_type,
+            "outcome": s.outcome,
+            "actor_email": s.actor_email,
+            "entity_type": s.entity_type,
+            "created_at": s.created_at.isoformat(),
+        }
+        for s in sec_alerts_rows
+    ]
+
+    unread_notifications = db.execute(
+        select(func.count(Notification.id)).where(Notification.user_id == current_user.id, Notification.is_read.is_(False))
+    ).scalar_one()
+    pending_approvals = (
+        db.execute(select(func.count(ApprovalRequest.id)).where(ApprovalRequest.status == "PENDING")).scalar_one()
+        if is_privileged
+        else db.execute(
+            select(func.count(ApprovalRequest.id)).where(
+                ApprovalRequest.status == "PENDING", ApprovalRequest.requested_by_id == current_user.id
+            )
+        ).scalar_one()
+    )
+    storage_health = EvidenceStorageService().check_health()
+
     return {
         "metrics": {
             "total_cases": total_cases,
             "active_cases": active_cases,
+            "closed_cases": closed_cases,
             "total_evidence": total_evidence,
             "original_evidence": original_evidence,
             "derivative_evidence": derivative_evidence,
@@ -171,17 +214,22 @@ def get_dashboard_summary(
             "pending_transfers": pending_transfers,
             "verified_match": verified_match_count,
             "verified_mismatch": verified_mismatch_count,
+            "legal_hold_count": legal_hold_count,
             "total_blockchain_tx": total_blockchain_tx,
+            "unread_notifications": unread_notifications,
+            "pending_approvals": pending_approvals,
         },
         "blockchain": {
             "mode": settings.FABRIC_MODE,
             "channel": settings.FABRIC_CHANNEL_NAME,
             "chaincode": settings.FABRIC_CHAINCODE_NAME,
         },
+        "storage": storage_health,
         "charts": {
             "evidence_by_type": evidence_by_type,
             "audit_breakdown": audit_breakdown,
         },
         "recent_activity": recent_activity,
         "recent_verifications": verification_feed,
+        "security_alerts": security_alerts,
     }

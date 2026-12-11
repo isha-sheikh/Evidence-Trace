@@ -19,6 +19,7 @@ import { LandingPage } from "./pages/LandingPage";
 import { LineagePage } from "./pages/LineagePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { NotificationsApprovalsPage } from "./pages/NotificationsApprovalsPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
@@ -89,6 +90,7 @@ export function App() {
             <Route path="/audit" element={<ProtectedRoute><AuditLogsPage /></ProtectedRoute>} />
             <Route path="/verify" element={<ProtectedRoute><IntegrityVerifyPage /></ProtectedRoute>} />
             <Route path="/blockchain" element={<ProtectedRoute><BlockchainPage /></ProtectedRoute>} />
+            <Route path="/notifications" element={<ProtectedRoute><NotificationsApprovalsPage /></ProtectedRoute>} />
             <Route
               path="/admin/users"
               element={

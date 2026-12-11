@@ -12,10 +12,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user
-from app.db.models import AccessAuditLog, EvidenceItem, User
+from app.db.models import AccessAuditLog, EvidenceItem, SecurityAuditLog, User
 from app.db.session import get_db
-from app.schemas.schemas import AccessAuditResponse
-from app.services.audit_service import record_access_audit
+from app.schemas.schemas import AccessAuditResponse, SecurityAuditResponse
+from app.services.audit_service import record_access_audit, record_security_audit
 
 router = APIRouter(prefix="/audit", tags=["Access Audit"])
 
@@ -126,6 +126,104 @@ def export_audit_logs(
     )
 
 
+@router.get("/security", response_model=list[SecurityAuditResponse])
+def list_security_audit_logs(
+    event_type: str | None = Query(default=None),
+    outcome: Literal["SUCCESS", "FAILURE", "DENIED"] | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[SecurityAuditResponse]:
+    stmt = select(SecurityAuditLog)
+    if current_user.role not in ("Administrator", "Verifier"):
+        auth_ev_ids = authorized_evidence_ids_stmt(current_user)
+        stmt = stmt.where(
+            or_(
+                SecurityAuditLog.user_id == current_user.id,
+                SecurityAuditLog.entity_id.in_(auth_ev_ids),
+            )
+        )
+    if event_type:
+        stmt = stmt.where(SecurityAuditLog.event_type == event_type.strip().upper())
+    if outcome:
+        stmt = stmt.where(SecurityAuditLog.outcome == outcome)
+    rows = db.execute(stmt.order_by(SecurityAuditLog.created_at.desc()).limit(500)).scalars().all()
+    return [
+        SecurityAuditResponse(
+            id=r.id,
+            user_id=r.user_id,
+            actor_email=r.actor_email,
+            event_type=r.event_type,
+            entity_type=r.entity_type,
+            entity_id=r.entity_id,
+            outcome=r.outcome,
+            ip_address=r.ip_address,
+            details_json=r.details_json,
+            blockchain_tx_id=r.blockchain_tx_id,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.get("/security/export")
+def export_security_audit_logs(
+    request: Request,
+    event_type: str | None = Query(default=None),
+    outcome: Literal["SUCCESS", "FAILURE", "DENIED"] | None = Query(default=None),
+    fmt: Literal["csv", "json"] = Query(default="csv"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    rows = list_security_audit_logs(event_type=event_type, outcome=outcome, current_user=current_user, db=db)
+    record_security_audit(
+        db,
+        event_type="SECURITY_AUDIT_EXPORT",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="audit",
+        request=request,
+        details={"format": fmt, "count": len(rows)},
+    )
+    db.commit()
+    if fmt == "json":
+        import json
+
+        payload = json.dumps([item.model_dump(mode="json") for item in rows], indent=2)
+        return Response(
+            content=payload,
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="evidencetrace-security-audit.json"'},
+        )
+
+    def _csv_safe(val: str) -> str:
+        if val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + val
+        return val
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["timestamp", "event_type", "outcome", "actor_email", "entity_type", "entity_id", "ip_address", "blockchain_tx_id"])
+    for item in rows:
+        writer.writerow([
+            _csv_safe(item.created_at.isoformat()),
+            _csv_safe(item.event_type),
+            _csv_safe(item.outcome),
+            _csv_safe(item.actor_email),
+            _csv_safe(item.entity_type),
+            _csv_safe(item.entity_id or ""),
+            _csv_safe(item.ip_address or ""),
+            _csv_safe(item.blockchain_tx_id or ""),
+        ])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="evidencetrace-security-audit.csv"'},
+    )
+
+
+@router.patch("/security/{log_id}")
+@router.put("/security/{log_id}")
+@router.delete("/security/{log_id}")
 @router.patch("/{log_id}")
 @router.put("/{log_id}")
 @router.delete("/{log_id}")

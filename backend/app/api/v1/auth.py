@@ -49,6 +49,7 @@ from app.schemas.schemas import (
     ResetPasswordRequest,
     UserResponse,
 )
+from app.services.audit_service import record_security_audit
 from app.services.email_service import EmailDeliveryError, EmailService
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -302,17 +303,39 @@ def get_dev_outbox(
 
 
 @router.post("/login", response_model=AuthResponse, dependencies=[Depends(limit_auth)])
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
     normalized_email = payload.email.strip().lower()
     user = db.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
 
     if user is None or user.is_deleted:
+        record_security_audit(
+            db,
+            event_type="LOGIN_FAILED",
+            actor_email=normalized_email,
+            entity_type="auth",
+            outcome="FAILURE",
+            request=request,
+            details={"reason": "account_not_found"},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
 
     now = datetime.now(timezone.utc)
     if user.locked_until is not None:
         locked_until = user.locked_until if user.locked_until.tzinfo else user.locked_until.replace(tzinfo=timezone.utc)
         if locked_until > now:
+            record_security_audit(
+                db,
+                event_type="LOGIN_FAILED",
+                actor_email=normalized_email,
+                user_id=user.id,
+                entity_type="auth",
+                entity_id=user.id,
+                outcome="DENIED",
+                request=request,
+                details={"reason": "account_locked"},
+            )
+            db.commit()
             raise HTTPException(
                 status_code=status.HTTP_423_LOCKED,
                 detail="Account temporarily locked due to repeated failed login attempts.",
@@ -322,16 +345,62 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
         user.failed_login_attempts += 1
         if user.failed_login_attempts >= 5:
             user.locked_until = now + timedelta(minutes=15)
+        record_security_audit(
+            db,
+            event_type="LOGIN_FAILED",
+            actor_email=normalized_email,
+            user_id=user.id,
+            entity_type="auth",
+            entity_id=user.id,
+            outcome="FAILURE",
+            request=request,
+            details={"reason": "invalid_password", "failed_attempts": user.failed_login_attempts},
+        )
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
 
     if not user.is_active:
+        record_security_audit(
+            db,
+            event_type="LOGIN_FAILED",
+            actor_email=normalized_email,
+            user_id=user.id,
+            entity_type="auth",
+            entity_id=user.id,
+            outcome="DENIED",
+            request=request,
+            details={"reason": "account_inactive"},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account has been deactivated by an administrator.")
     if not user.is_verified:
+        record_security_audit(
+            db,
+            event_type="LOGIN_FAILED",
+            actor_email=normalized_email,
+            user_id=user.id,
+            entity_type="auth",
+            entity_id=user.id,
+            outcome="DENIED",
+            request=request,
+            details={"reason": "email_unverified"},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email address is not verified yet.")
 
     user.failed_login_attempts = 0
     user.locked_until = None
+    record_security_audit(
+        db,
+        event_type="LOGIN",
+        actor_email=user.email,
+        user_id=user.id,
+        entity_type="auth",
+        entity_id=user.id,
+        outcome="SUCCESS",
+        request=request,
+        details={"role": user.role},
+    )
     db.commit()
 
     settings = get_settings()
@@ -347,6 +416,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
 
 @router.post("/logout")
 def logout(
+    request: Request,
     claims: dict = Depends(get_current_token_claims),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -356,7 +426,17 @@ def logout(
     existing = db.execute(select(RevokedToken).where(RevokedToken.jti == jti)).scalar_one_or_none()
     if existing is None:
         db.add(RevokedToken(jti=jti, user_id=current_user.id, expires_at=exp))
-        db.commit()
+    record_security_audit(
+        db,
+        event_type="LOGOUT",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="auth",
+        entity_id=current_user.id,
+        outcome="SUCCESS",
+        request=request,
+    )
+    db.commit()
     return {"message": "Signed out and session token invalidated."}
 
 
@@ -463,6 +543,7 @@ def update_profile(
 @router.post("/change-password")
 def change_password(
     payload: ChangePasswordRequest,
+    request: Request,
     claims: dict = Depends(get_current_token_claims),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -487,6 +568,16 @@ def change_password(
                     expires_at=datetime.fromtimestamp(float(exp_ts), tz=timezone.utc),
                 )
             )
+    record_security_audit(
+        db,
+        event_type="PASSWORD_CHANGED",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="auth",
+        entity_id=current_user.id,
+        outcome="SUCCESS",
+        request=request,
+    )
     db.commit()
     settings = get_settings()
     fresh_token, _jti, _exp = create_access_token(

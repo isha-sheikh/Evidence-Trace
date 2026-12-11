@@ -199,8 +199,59 @@ class BlockchainService:
             "CUSTODY_REJECTED": "AcknowledgeCustodyTransfer",
             "ACCESS_AUDIT": "RecordAccessAudit",
             "INTEGRITY_VERIFIED": "RecordVerification",
+            "CASE_CLOSED": "RecordAccessAudit",
+            "EVIDENCE_HOLD_UPDATED": "RecordAccessAudit",
+            "EVIDENCE_DISPOSITION": "RecordAccessAudit",
         }
         return mapping.get(event_type, "RecordAccessAudit")
+
+    def probe_fabric_gateway(self) -> dict[str, Any]:
+        settings = get_settings()
+        if settings.FABRIC_MODE != "fabric":
+            return {"configured_mode": "simulation", "gateway_reachable": False, "detail": "Simulation mode active"}
+        try:
+            with httpx.Client(timeout=3.0) as client:
+                resp = client.get(f"{settings.FABRIC_GATEWAY_URL.rstrip('/')}/health")
+                resp.raise_for_status()
+                return {"configured_mode": "fabric", "gateway_reachable": True, "gateway": resp.json()}
+        except Exception as exc:
+            return {
+                "configured_mode": "fabric",
+                "gateway_reachable": False,
+                "error": f"Fabric gateway unreachable ({type(exc).__name__})",
+            }
+
+    def evaluate_evidence_on_fabric(self, evidence_id: str) -> dict[str, Any]:
+        settings = get_settings()
+        if settings.FABRIC_MODE != "fabric":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Live Fabric evaluation requires FABRIC_MODE=fabric.",
+            )
+        headers = {"Content-Type": "application/json"}
+        if settings.FABRIC_GATEWAY_API_KEY:
+            headers["X-Gateway-Key"] = settings.FABRIC_GATEWAY_API_KEY
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(
+                    f"{settings.FABRIC_GATEWAY_URL.rstrip('/')}/api/fabric/evaluate",
+                    headers=headers,
+                    json={
+                        "channel": settings.FABRIC_CHANNEL_NAME,
+                        "chaincode": settings.FABRIC_CHAINCODE_NAME,
+                        "mspId": settings.FABRIC_MSP_ID,
+                        "function": "ReadEvidence",
+                        "arguments": [evidence_id],
+                    },
+                )
+                resp.raise_for_status()
+                return resp.json()
+        except Exception as exc:
+            logger.error("Fabric evaluateTransaction failed: %s", str(exc))
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Hyperledger Fabric gateway evaluation failed.",
+            ) from exc
 
     @staticmethod
     def verify_ledger_chain(db: Session) -> dict[str, Any]:

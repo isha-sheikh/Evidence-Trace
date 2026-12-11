@@ -149,3 +149,29 @@ class EvidenceStorageService:
             ciphertext = target.read_bytes()
 
         return decrypt_aes256_gcm(ciphertext, iv_b64, aad=aad)
+
+    def delete_object(self, bucket: str, object_key: str) -> None:
+        """Best-effort rollback cleanup if DB registration fails after encrypted upload."""
+        try:
+            if self.settings.STORAGE_BACKEND == "minio":
+                client = self._get_minio()
+                client.remove_object(bucket, object_key)
+            else:
+                vault_root = Path(self.settings.LOCAL_VAULT_DIR).resolve()
+                target = (vault_root / bucket / object_key).resolve()
+                if vault_root in target.parents and target.is_file():
+                    target.unlink()
+        except Exception:
+            pass
+
+    def check_health(self) -> dict[str, str | bool]:
+        if self.settings.STORAGE_BACKEND == "minio":
+            try:
+                client = self._get_minio()
+                exists = client.bucket_exists(self.settings.MINIO_BUCKET_NAME)
+                return {"backend": "minio", "healthy": bool(exists), "endpoint": self.settings.MINIO_ENDPOINT}
+            except Exception as exc:
+                return {"backend": "minio", "healthy": False, "endpoint": self.settings.MINIO_ENDPOINT, "error": type(exc).__name__}
+        vault_root = Path(self.settings.LOCAL_VAULT_DIR).resolve()
+        vault_root.mkdir(parents=True, exist_ok=True)
+        return {"backend": "local", "healthy": vault_root.is_dir(), "endpoint": str(vault_root)}

@@ -29,11 +29,48 @@ export interface ForensicCase {
   description: string;
   status: "OPEN" | "IN_PROGRESS" | "UNDER_REVIEW" | "CLOSED";
   priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  incident_type: string;
+  incident_location: string;
+  incident_date: string | null;
+  closed_reason: string | null;
+  closed_at: string | null;
+  closed_by_id: string | null;
   owner_id: string;
   owner_name: string | null;
   evidence_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface CaseNote {
+  id: string;
+  case_id: string;
+  author_id: string;
+  author_name: string | null;
+  note_type: "INVESTIGATION" | "HYPOTHESIS" | "CLOSURE" | "REVIEW";
+  content: string;
+  created_at: string;
+}
+
+export interface CaseDocument {
+  id: string;
+  case_id: string;
+  uploaded_by_id: string;
+  uploaded_by_name: string | null;
+  title: string;
+  doc_type: string;
+  original_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256_hash: string;
+  created_at: string;
+}
+
+export interface CaseTimelineEvent {
+  timestamp: string;
+  category: string;
+  title: string;
+  detail: string;
 }
 
 export interface EvidenceItem {
@@ -54,6 +91,13 @@ export interface EvidenceItem {
   encryption_alg: string;
   purpose: string;
   derivation_operation: string | null;
+  storage_location: string;
+  legal_hold: boolean;
+  legal_hold_reason: string | null;
+  retention_until: string | null;
+  disposition_status: "ACTIVE" | "LEGAL_HOLD" | "ARCHIVED" | "DISPOSED";
+  disposition_notes: string | null;
+  archived_at: string | null;
   custody_status: string;
   current_custodian_id: string;
   current_custodian_name: string | null;
@@ -64,6 +108,17 @@ export interface EvidenceItem {
   created_at: string;
 }
 
+export interface EvidenceLabel {
+  evidence_id: string;
+  evidence_code: string;
+  case_number: string;
+  sha256_hash: string;
+  storage_location: string;
+  custody_status: string;
+  barcode_value: string;
+  qr_payload: string;
+}
+
 export interface LineageEdge {
   id: string;
   parent_evidence_id: string;
@@ -71,6 +126,8 @@ export interface LineageEdge {
   parent_hash: string;
   child_hash: string;
   operation: string;
+  tool_name: string;
+  tool_version: string;
   notes: string;
   performed_by_id: string;
   performed_by_name: string | null;
@@ -118,6 +175,22 @@ export interface AccessAuditLog {
   blockchain_mode: "fabric" | "simulation";
   created_at: string;
 }
+
+export interface SecurityAuditLog {
+  id: string;
+  user_id: string | NoneOrString;
+  actor_email: string;
+  event_type: string;
+  entity_type: string;
+  entity_id: string | null;
+  outcome: "SUCCESS" | "FAILURE" | "DENIED";
+  ip_address: string | null;
+  details_json: Record<string, unknown>;
+  blockchain_tx_id: string | null;
+  created_at: string;
+}
+
+type NoneOrString = string | null;
 
 export interface VerificationResult {
   id: string;
@@ -169,10 +242,73 @@ export interface BlockchainStatus {
   broken_blocks: number[];
 }
 
+export interface AppNotification {
+  id: string;
+  title: string;
+  message: string;
+  category: string;
+  link_path: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  request_type: "CASE_CLOSURE" | "LEGAL_HOLD_RELEASE" | "EVIDENCE_ARCHIVE" | "EVIDENCE_DISPOSITION";
+  entity_type: "case" | "evidence";
+  entity_id: string;
+  requested_by_id: string;
+  requested_by_name: string | null;
+  reason: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  reviewed_by_id: string | null;
+  reviewed_by_name: string | null;
+  review_note: string;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface SystemHealth {
+  status: string;
+  checked_at: string;
+  environment: string;
+  database: { dialect: string; connected: boolean; active_users: number };
+  storage: { backend: string; healthy: boolean; endpoint: string; error?: string };
+  blockchain: {
+    configured_mode: "fabric" | "simulation";
+    channel_name: string;
+    chaincode_name: string;
+    msp_id: string;
+    chain_intact: boolean;
+    total_transactions: number;
+    fabric_gateway: { configured_mode: string; gateway_reachable: boolean; detail?: string; error?: string };
+  };
+  cryptography: { file_encryption: string; hashing: string; password_hashing: string; jwt_algorithm: string };
+  email: { mode: string; smtp_host: string };
+}
+
+export interface AdminSystemConfig {
+  app_env: string;
+  storage_backend: string;
+  minio_endpoint: string;
+  minio_bucket: string;
+  minio_secure: boolean;
+  max_upload_size_bytes: number;
+  fabric_mode: string;
+  fabric_gateway_url: string;
+  fabric_channel_name: string;
+  fabric_chaincode_name: string;
+  fabric_msp_id: string;
+  email_mode: string;
+  rate_limits: { api_per_min: number; auth_per_min: number; upload_per_min: number };
+  secrets_configured: { jwt_secret: boolean; aes_256_key: boolean; fabric_hmac_key: boolean };
+}
+
 export interface DashboardSummary {
   metrics: {
     total_cases: number;
     active_cases: number;
+    closed_cases: number;
     total_evidence: number;
     original_evidence: number;
     derivative_evidence: number;
@@ -180,12 +316,21 @@ export interface DashboardSummary {
     pending_transfers: number;
     verified_match: number;
     verified_mismatch: number;
+    legal_hold_count: number;
     total_blockchain_tx: number;
+    unread_notifications: number;
+    pending_approvals: number;
   };
   blockchain: {
     mode: "fabric" | "simulation";
     channel: string;
     chaincode: string;
+  };
+  storage: {
+    backend: string;
+    healthy: boolean;
+    endpoint: string;
+    error?: string;
   };
   charts: {
     evidence_by_type: { type: string; count: number }[];
@@ -207,6 +352,14 @@ export interface DashboardSummary {
     evidence_code: string | null;
     result: "VERIFIED_MATCH" | "MISMATCH_MODIFIED";
     computed_sha256: string;
+    created_at: string;
+  }[];
+  security_alerts: {
+    id: string;
+    event_type: string;
+    outcome: string;
+    actor_email: string;
+    entity_type: string;
     created_at: string;
   }[];
 }

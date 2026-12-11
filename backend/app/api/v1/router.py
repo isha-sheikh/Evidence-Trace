@@ -10,6 +10,7 @@ from app.api.v1 import (
     custody,
     dashboard,
     evidence,
+    system,
     telemetry,
     users,
     verify,
@@ -25,4 +26,5 @@ api_router.include_router(verify.router)
 api_router.include_router(audit.router)
 api_router.include_router(blockchain.router)
 api_router.include_router(dashboard.router)
+api_router.include_router(system.router)
 api_router.include_router(telemetry.router)

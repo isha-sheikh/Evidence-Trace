@@ -40,6 +40,44 @@ engine = _build_engine(settings.DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
+def ensure_sqlite_migrations(target_engine) -> None:
+    """Idempotently add new columns to existing SQLite tables while preserving all data."""
+    if not str(target_engine.url).startswith("sqlite"):
+        return
+    Base.metadata.create_all(bind=target_engine)
+    column_migrations: dict[str, list[tuple[str, str]]] = {
+        "cases": [
+            ("incident_type", "VARCHAR(100) NOT NULL DEFAULT 'Digital Forensics'"),
+            ("incident_location", "VARCHAR(255) NOT NULL DEFAULT ''"),
+            ("incident_date", "DATETIME"),
+            ("closed_reason", "TEXT"),
+            ("closed_at", "DATETIME"),
+            ("closed_by_id", "VARCHAR(36)"),
+        ],
+        "evidence_items": [
+            ("storage_location", "VARCHAR(255) NOT NULL DEFAULT 'Digital Vault'"),
+            ("legal_hold", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("legal_hold_reason", "TEXT"),
+            ("retention_until", "DATETIME"),
+            ("disposition_status", "VARCHAR(32) NOT NULL DEFAULT 'ACTIVE'"),
+            ("disposition_notes", "TEXT"),
+            ("archived_at", "DATETIME"),
+            ("archived_by_id", "VARCHAR(36)"),
+        ],
+        "evidence_lineage": [
+            ("tool_name", "VARCHAR(128) NOT NULL DEFAULT 'Forensic Workbench'"),
+            ("tool_version", "VARCHAR(64) NOT NULL DEFAULT '1.0'"),
+        ],
+    }
+    with target_engine.begin() as conn:
+        for table, cols in column_migrations.items():
+            existing_rows = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            existing_names = {row[1] for row in existing_rows}
+            for col_name, col_def in cols:
+                if col_name not in existing_names:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"))
+
+
 def configure_engine(database_url: str) -> None:
     """Reconfigure engine (used by test harness with isolated test databases)."""
     global engine, SessionLocal

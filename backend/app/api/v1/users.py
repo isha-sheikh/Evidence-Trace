@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
+from app.core.security import hash_password
 from app.db.models import User
 from app.db.session import get_db
-from app.schemas.schemas import AdminUserUpdateRequest, UserResponse
+from app.schemas.schemas import AdminUserCreateRequest, AdminUserUpdateRequest, UserResponse
+from app.services.audit_service import record_security_audit
 
 router = APIRouter(prefix="/users", tags=["Users & RBAC"])
 
@@ -62,10 +64,54 @@ def admin_list_users(
     return [_serialize_user(u) for u in users]
 
 
+@router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def admin_create_user(
+    payload: AdminUserCreateRequest,
+    request: Request,
+    admin: User = Depends(require_roles("Administrator")),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    normalized_email = payload.email.strip().lower()
+    existing = db.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
+    try:
+        pw_hash = hash_password(payload.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    user = User(
+        email=normalized_email,
+        full_name=payload.full_name.strip(),
+        organization=payload.organization.strip(),
+        badge_number=payload.badge_number.strip() if payload.badge_number else None,
+        role=payload.role,
+        password_hash=pw_hash,
+        is_active=True,
+        is_verified=True,
+    )
+    db.add(user)
+    db.flush()
+    record_security_audit(
+        db,
+        event_type="ADMIN_USER_CREATED",
+        actor_email=admin.email,
+        user_id=admin.id,
+        entity_type="user",
+        entity_id=user.id,
+        request=request,
+        details={"created_email": user.email, "role": user.role},
+    )
+    db.commit()
+    db.refresh(user)
+    return _serialize_user(user)
+
+
 @router.patch("/{user_id}", response_model=UserResponse)
 def admin_update_user(
     user_id: str,
     payload: AdminUserUpdateRequest,
+    request: Request,
     admin: User = Depends(require_roles("Administrator")),
     db: Session = Depends(get_db),
 ) -> UserResponse:
@@ -88,6 +134,16 @@ def admin_update_user(
         target.is_verified = payload.is_verified
 
     target.updated_at = datetime.now(timezone.utc)
+    record_security_audit(
+        db,
+        event_type="ADMIN_USER_UPDATED",
+        actor_email=admin.email,
+        user_id=admin.id,
+        entity_type="user",
+        entity_id=target.id,
+        request=request,
+        details={"role": target.role, "is_active": target.is_active, "is_verified": target.is_verified},
+    )
     db.commit()
     db.refresh(target)
     return _serialize_user(target)

@@ -8,20 +8,23 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.logging import logger
 from app.core.rate_limit import limit_api
-from app.db.session import Base, engine
+from app.core.security import decode_access_token
+from app.db.session import SessionLocal, engine, ensure_sqlite_migrations
+from app.services.audit_service import record_security_audit
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
-    # Create tables cleanly when running against SQLite dev/test; PostgreSQL uses 001_schema_and_rls.sql
+    # Create tables & apply safe additive migrations when running against SQLite dev/test; PostgreSQL uses backend/sql/
     if settings.DATABASE_URL.startswith("sqlite"):
-        Base.metadata.create_all(bind=engine)
+        ensure_sqlite_migrations(engine)
     logger.info("EvidenceTrace backend initialized (env=%s, fabric_mode=%s)", settings.APP_ENV, settings.FABRIC_MODE)
     yield
 
@@ -57,6 +60,39 @@ def create_app() -> FastAPI:
         if settings.APP_ENV == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_audit_handler(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 403 and request.url.path.startswith(settings.API_V1_PREFIX):
+            actor_email = "anonymous"
+            user_id = None
+            auth_header = request.headers.get("authorization") or ""
+            if auth_header.lower().startswith("bearer "):
+                try:
+                    claims = decode_access_token(auth_header.split(" ", 1)[1].strip())
+                    user_id = claims.get("sub")
+                    actor_email = claims.get("email") or actor_email
+                except Exception:
+                    pass
+            db = SessionLocal()
+            try:
+                record_security_audit(
+                    db,
+                    event_type="ACCESS_DENIED",
+                    actor_email=actor_email,
+                    user_id=user_id,
+                    entity_type="http_endpoint",
+                    entity_id=request.url.path[:64],
+                    outcome="DENIED",
+                    request=request,
+                    details={"method": request.method, "path": request.url.path, "detail": str(exc.detail)[:300]},
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+            finally:
+                db.close()
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(_request: Request, exc: Exception):

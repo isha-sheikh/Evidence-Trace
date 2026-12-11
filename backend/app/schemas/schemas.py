@@ -94,6 +94,9 @@ class CaseCreateRequest(StrictModel):
     title: str = Field(min_length=3, max_length=255)
     description: str = Field(default="", max_length=4000)
     priority: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "MEDIUM"
+    incident_type: str = Field(default="Digital Forensics", min_length=2, max_length=100)
+    incident_location: str = Field(default="", max_length=255)
+    incident_date: datetime | None = None
 
 
 class CaseUpdateRequest(StrictModel):
@@ -101,6 +104,43 @@ class CaseUpdateRequest(StrictModel):
     description: str | None = Field(default=None, max_length=4000)
     status: Literal["OPEN", "IN_PROGRESS", "UNDER_REVIEW", "CLOSED"] | None = None
     priority: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] | None = None
+    incident_type: str | None = Field(default=None, min_length=2, max_length=100)
+    incident_location: str | None = Field(default=None, max_length=255)
+    incident_date: datetime | None = None
+    closed_reason: str | None = Field(default=None, max_length=2000)
+
+
+class CaseCloseRequest(StrictModel):
+    closed_reason: str = Field(min_length=5, max_length=2000)
+
+
+class CaseNoteCreateRequest(StrictModel):
+    note_type: Literal["INVESTIGATION", "HYPOTHESIS", "CLOSURE", "REVIEW"] = "INVESTIGATION"
+    content: str = Field(min_length=2, max_length=4000)
+
+
+class CaseNoteResponse(BaseModel):
+    id: str
+    case_id: str
+    author_id: str
+    author_name: str | None = None
+    note_type: str
+    content: str
+    created_at: datetime
+
+
+class CaseDocumentResponse(BaseModel):
+    id: str
+    case_id: str
+    uploaded_by_id: str
+    uploaded_by_name: str | None = None
+    title: str
+    doc_type: str
+    original_filename: str
+    mime_type: str
+    file_size_bytes: int
+    sha256_hash: str
+    created_at: datetime
 
 
 class CaseMemberAssignRequest(StrictModel):
@@ -115,6 +155,12 @@ class CaseResponse(BaseModel):
     description: str
     status: str
     priority: str
+    incident_type: str = "Digital Forensics"
+    incident_location: str = ""
+    incident_date: datetime | None = None
+    closed_reason: str | None = None
+    closed_at: datetime | None = None
+    closed_by_id: str | None = None
     owner_id: str
     owner_name: str | None = None
     evidence_count: int = 0
@@ -127,6 +173,18 @@ class EvidenceUpdateRequest(StrictModel):
     title: str | None = Field(default=None, min_length=2, max_length=255)
     description: str | None = Field(default=None, max_length=4000)
     purpose: str | None = Field(default=None, min_length=2, max_length=2000)
+    storage_location: str | None = Field(default=None, min_length=2, max_length=255)
+
+
+class EvidenceHoldRequest(StrictModel):
+    legal_hold: bool
+    legal_hold_reason: str = Field(default="", max_length=2000)
+    retention_until: datetime | None = None
+
+
+class EvidenceDispositionRequest(StrictModel):
+    disposition_status: Literal["ACTIVE", "ARCHIVED", "DISPOSED"]
+    disposition_notes: str = Field(min_length=3, max_length=2000)
 
 
 class EvidenceResponse(BaseModel):
@@ -147,6 +205,13 @@ class EvidenceResponse(BaseModel):
     encryption_alg: str
     purpose: str
     derivation_operation: str | None
+    storage_location: str = "Digital Vault"
+    legal_hold: bool = False
+    legal_hold_reason: str | None = None
+    retention_until: datetime | None = None
+    disposition_status: str = "ACTIVE"
+    disposition_notes: str | None = None
+    archived_at: datetime | None = None
     custody_status: str
     current_custodian_id: str
     current_custodian_name: str | None = None
@@ -164,6 +229,8 @@ class LineageEdgeResponse(BaseModel):
     parent_hash: str
     child_hash: str
     operation: str
+    tool_name: str = "Forensic Workbench"
+    tool_version: str = "1.0"
     notes: str
     performed_by_id: str
     performed_by_name: str | None = None
@@ -268,3 +335,64 @@ class TelemetryCreateRequest(StrictModel):
     event_name: str = Field(min_length=2, max_length=128)
     route: str | None = Field(default=None, max_length=255)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class SecurityAuditResponse(BaseModel):
+    id: str
+    user_id: str | None
+    actor_email: str
+    event_type: str
+    entity_type: str
+    entity_id: str | None
+    outcome: str
+    ip_address: str | None
+    details_json: dict[str, Any]
+    blockchain_tx_id: str | None
+    created_at: datetime
+
+
+class NotificationResponse(BaseModel):
+    id: str
+    title: str
+    message: str
+    category: str
+    link_path: str | None
+    is_read: bool
+    created_at: datetime
+
+
+class ApprovalCreateRequest(StrictModel):
+    request_type: Literal["CASE_CLOSURE", "LEGAL_HOLD_RELEASE", "EVIDENCE_ARCHIVE", "EVIDENCE_DISPOSITION"]
+    entity_type: Literal["case", "evidence"]
+    entity_id: str = Field(min_length=36, max_length=36)
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class ApprovalDecisionRequest(StrictModel):
+    decision: Literal["APPROVED", "REJECTED"]
+    review_note: str = Field(default="", max_length=2000)
+
+
+class ApprovalResponse(BaseModel):
+    id: str
+    request_type: str
+    entity_type: str
+    entity_id: str
+    requested_by_id: str
+    requested_by_name: str | None = None
+    reason: str
+    status: str
+    reviewed_by_id: str | None = None
+    reviewed_by_name: str | None = None
+    review_note: str
+    reviewed_at: datetime | None = None
+    created_at: datetime
+
+
+class AdminUserCreateRequest(StrictModel):
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=150)
+    organization: str = Field(default="Digital Forensics Unit", min_length=2, max_length=150)
+    badge_number: str | None = Field(default=None, max_length=64)
+    role: Literal["Administrator", "Investigator", "Verifier"] = "Investigator"
+    password: str = Field(min_length=10, max_length=128)

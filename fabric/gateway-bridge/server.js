@@ -74,6 +74,31 @@ app.post("/api/fabric/invoke", async (req, res) => {
   }
 });
 
+app.post("/api/fabric/evaluate", async (req, res) => {
+  if (GATEWAY_API_KEY && req.header("X-Gateway-Key") !== GATEWAY_API_KEY) {
+    return res.status(401).json({ error: "Unauthorized gateway key" });
+  }
+  const { channel, chaincode, function: fnName, arguments: positionalArgs } = req.body || {};
+  if (!channel || !chaincode || !fnName) {
+    return res.status(400).json({ error: "channel, chaincode, and function are required" });
+  }
+  try {
+    const gateway = await getGateway();
+    const network = gateway.getNetwork(channel);
+    const contract = network.getContract(chaincode);
+    const serializedArgs = Array.isArray(positionalArgs) ? positionalArgs.map(String) : [];
+    const resultBytes = await contract.evaluateTransaction(fnName, ...serializedArgs);
+    const text = Buffer.from(resultBytes).toString("utf8");
+    try {
+      res.json({ result: JSON.parse(text) });
+    } catch {
+      res.json({ result: text });
+    }
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`EvidenceTrace Fabric Gateway listening on port ${PORT}`);
 });

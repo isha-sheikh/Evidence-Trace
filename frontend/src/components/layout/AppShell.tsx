@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
+  Bell,
   Blocks,
   Database,
   FilePlus2,
@@ -19,7 +20,6 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { Badge } from "../ui/Primitives";
-import { OnboardingBanner } from "../onboarding/OnboardingBanner";
 
 interface NavItem {
   label: string;
@@ -38,6 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Access Audit", to: "/audit", icon: Activity },
   { label: "Integrity Verify", to: "/verify", icon: ShieldCheck },
   { label: "Blockchain Audit", to: "/blockchain", icon: Blocks },
+  { label: "Notifications", to: "/notifications", icon: Bell },
   { label: "Users & Roles", to: "/admin/users", icon: Users, roles: ["Administrator"] },
   { label: "Profile & Settings", to: "/settings", icon: Settings },
 ];
@@ -188,7 +189,6 @@ export function AppShell({
         </header>
 
         <main className="flex-1 px-4 sm:px-8 py-6 space-y-6">
-          <OnboardingBanner />
           {children}
         </main>
       </div>

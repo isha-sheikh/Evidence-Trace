@@ -3,14 +3,18 @@ import { Link } from "react-router-dom";
 import {
   Activity,
   ArrowRight,
+  Bell,
   Blocks,
   FilePlus2,
   FolderKanban,
   GitBranch,
+  HardDrive,
   History,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
+import { OnboardingBanner } from "../components/onboarding/OnboardingBanner";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
@@ -33,10 +37,34 @@ export function DashboardPage() {
 
   const kpis = data
     ? [
-        { label: "Active Cases", value: data.metrics.active_cases, sub: `${data.metrics.total_cases} total`, icon: FolderKanban, color: "text-cyan-300" },
-        { label: "Total Evidence", value: data.metrics.total_evidence, sub: `${data.metrics.original_evidence} orig / ${data.metrics.derivative_evidence} deriv`, icon: FilePlus2, color: "text-teal-300" },
-        { label: "Pending Transfers", value: data.metrics.pending_transfers, sub: `${data.metrics.lineage_links} lineage links`, icon: History, color: "text-amber-300" },
-        { label: "Integrity Checks", value: data.metrics.verified_match + data.metrics.verified_mismatch, sub: `${data.metrics.verified_match} match / ${data.metrics.verified_mismatch} mismatch`, icon: ShieldCheck, color: "text-emerald-300" },
+        {
+          label: "Active Cases",
+          value: data.metrics.active_cases,
+          sub: `${data.metrics.closed_cases} closed / ${data.metrics.total_cases} total`,
+          icon: FolderKanban,
+          color: "text-cyan-300",
+        },
+        {
+          label: "Total Evidence",
+          value: data.metrics.total_evidence,
+          sub: `${data.metrics.original_evidence} orig / ${data.metrics.derivative_evidence} deriv • ${data.metrics.legal_hold_count} hold`,
+          icon: FilePlus2,
+          color: "text-teal-300",
+        },
+        {
+          label: "Pending Transfers",
+          value: data.metrics.pending_transfers,
+          sub: `${data.metrics.lineage_links} lineage • ${data.metrics.pending_approvals} approvals`,
+          icon: History,
+          color: "text-amber-300",
+        },
+        {
+          label: "Integrity Checks",
+          value: data.metrics.verified_match + data.metrics.verified_mismatch,
+          sub: `${data.metrics.verified_match} match / ${data.metrics.verified_mismatch} mismatch`,
+          icon: ShieldCheck,
+          color: "text-emerald-300",
+        },
       ]
     : [];
 
@@ -46,10 +74,19 @@ export function DashboardPage() {
   return (
     <AppShell
       title="Forensic Command Dashboard"
-      subtitle="Real-time evidence provenance, custody status, verification verdicts, and ledger activity"
+      subtitle="Real-time evidence provenance, custody status, security alerts, storage & ledger telemetry"
       actions={
         <>
           {data && <ModeBadge mode={data.blockchain.mode} />}
+          {data && (
+            <Link
+              to="/notifications"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-2 text-xs text-slate-200 hover:border-cyan-400"
+            >
+              <Bell className="h-3.5 w-3.5 text-cyan-400" />
+              {data.metrics.unread_notifications} Alerts
+            </Link>
+          )}
           {user && user.role !== "Verifier" && (
             <Link
               to="/evidence/register"
@@ -62,6 +99,7 @@ export function DashboardPage() {
         </>
       }
     >
+      <OnboardingBanner />
       <ErrorAlert message={error} />
       {loading && <LoadingState />}
 
@@ -86,6 +124,29 @@ export function DashboardPage() {
               );
             })}
           </div>
+
+          <Card className="flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-2.5">
+              <HardDrive className="h-4 w-4 text-teal-400" />
+              <span className="text-slate-300">
+                Off-Chain Vault:{" "}
+                <strong className="uppercase text-white">{data.storage.backend}</strong> ({data.storage.endpoint})
+              </span>
+              <Badge variant={data.storage.healthy ? "emerald" : "red"}>
+                {data.storage.healthy ? "Storage Healthy" : "Storage Degraded"}
+              </Badge>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Blocks className="h-4 w-4 text-cyan-400" />
+              <span className="text-slate-300">
+                Channel <code className="font-mono text-cyan-300">{data.blockchain.channel}</code> •{" "}
+                {data.metrics.total_blockchain_tx} TXs
+              </span>
+              <Link to="/settings" className="text-cyan-400 hover:underline">
+                System Health →
+              </Link>
+            </div>
+          </Card>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
@@ -152,12 +213,12 @@ export function DashboardPage() {
             </Card>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-3">
             <Card>
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-white">Recent Access &amp; Audit Events</h2>
                 <Link to="/blockchain" className="text-xs text-cyan-400 hover:underline flex items-center gap-1">
-                  <Blocks className="h-3.5 w-3.5" /> {data.metrics.total_blockchain_tx} Ledger TXs
+                  <Blocks className="h-3.5 w-3.5" /> Ledger
                 </Link>
               </div>
               {data.recent_activity.length === 0 ? (
@@ -166,14 +227,13 @@ export function DashboardPage() {
                 <div className="divide-y divide-slate-800/80">
                   {data.recent_activity.map((ev) => (
                     <div key={ev.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <Badge variant={ev.action === "DERIVE" ? "teal" : ev.action === "TRANSFER" ? "amber" : "cyan"}>
                           {ev.action}
                         </Badge>
                         <Link to={`/evidence/${ev.evidence_id}`} className="font-mono text-cyan-300 hover:underline truncate">
                           {ev.evidence_code || ev.evidence_id.slice(0, 8)}
                         </Link>
-                        <span className="text-slate-400 truncate">by {ev.user_name || "Analyst"}</span>
                       </div>
                       <span className="shrink-0 text-slate-500">{formatDateTime(ev.created_at)}</span>
                     </div>
@@ -185,7 +245,7 @@ export function DashboardPage() {
             <Card>
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-white">Recent Integrity Verifications</h2>
-                <Link to="/verify" className="text-xs text-cyan-400 hover:underline">Run Verification</Link>
+                <Link to="/verify" className="text-xs text-cyan-400 hover:underline">Run Check</Link>
               </div>
               {data.recent_verifications.length === 0 ? (
                 <p className="text-xs text-slate-400 py-6 text-center">No integrity verifications performed yet.</p>
@@ -193,7 +253,7 @@ export function DashboardPage() {
                 <div className="divide-y divide-slate-800/80">
                   {data.recent_verifications.map((v) => (
                     <div key={v.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <Badge variant={v.result === "VERIFIED_MATCH" ? "emerald" : "red"}>
                           {v.result === "VERIFIED_MATCH" ? "VERIFIED" : "MISMATCH"}
                         </Badge>
@@ -201,7 +261,31 @@ export function DashboardPage() {
                           {v.evidence_code || v.evidence_id.slice(0, 8)}
                         </Link>
                       </div>
-                      <span className="font-mono text-slate-400">{v.computed_sha256.slice(0, 12)}…</span>
+                      <span className="font-mono text-slate-400">{v.computed_sha256.slice(0, 10)}…</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card>
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-1.5">
+                  <ShieldAlert className="h-4 w-4 text-amber-400" /> Security Alerts
+                </h2>
+                <Link to="/audit" className="text-xs text-cyan-400 hover:underline">Audit Trail</Link>
+              </div>
+              {data.security_alerts.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">No failed logins or denied access alerts.</p>
+              ) : (
+                <div className="divide-y divide-slate-800/80">
+                  {data.security_alerts.map((s) => (
+                    <div key={s.id} className="py-2 text-xs space-y-0.5">
+                      <div className="flex items-center justify-between">
+                        <Badge variant={s.outcome === "DENIED" ? "amber" : "red"}>{s.event_type}</Badge>
+                        <span className="text-slate-500">{formatDateTime(s.created_at)}</span>
+                      </div>
+                      <div className="text-slate-300 truncate">{s.actor_email}</div>
                     </div>
                   ))}
                 </div>

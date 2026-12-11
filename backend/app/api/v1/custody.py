@@ -17,7 +17,7 @@ from app.schemas.schemas import (
     CustodyEventResponse,
     CustodyTransferCreateRequest,
 )
-from app.services.audit_service import record_access_audit
+from app.services.audit_service import create_notification, record_access_audit, record_security_audit
 from app.services.blockchain import BlockchainService
 
 router = APIRouter(prefix="/custody", tags=["Chain of Custody"])
@@ -101,6 +101,12 @@ def initiate_custody_transfer(
     if receiver is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target receiver account not found or inactive.")
 
+    if ev.disposition_status in ("ARCHIVED", "DISPOSED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot transfer custody of {ev.disposition_status.lower()} evidence.",
+        )
+
     pending = db.execute(
         select(CustodyEvent).where(CustodyEvent.evidence_id == ev.id, CustodyEvent.status == "PENDING")
     ).scalar_one_or_none()
@@ -150,6 +156,25 @@ def initiate_custody_transfer(
         request=request,
         metadata={"receiver_id": receiver.id, "location": payload.location.strip(), "status": "PENDING"},
     )
+    record_security_audit(
+        db,
+        event_type="CUSTODY_TRANSFER_INITIATED",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="custody",
+        entity_id=event_id,
+        request=request,
+        details={"evidence_code": ev.evidence_code, "receiver_id": receiver.id, "location": payload.location.strip()},
+        blockchain_tx_id=tx.tx_id,
+    )
+    create_notification(
+        db,
+        user_id=receiver.id,
+        title=f"Incoming Custody Transfer: {ev.evidence_code}",
+        message=f"{current_user.full_name} initiated transfer of {ev.title} to {payload.location.strip()}. Acknowledgement required.",
+        category="CUSTODY",
+        link_path="/custody",
+    )
     db.commit()
     db.refresh(event)
     return _custody_to_response(db, event)
@@ -159,6 +184,7 @@ def initiate_custody_transfer(
 def acknowledge_custody_transfer(
     event_id: str,
     payload: CustodyAcknowledgeRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CustodyEventResponse:
@@ -208,9 +234,43 @@ def acknowledge_custody_transfer(
     )
     event.blockchain_tx_id = tx.tx_id
     event.blockchain_mode = tx.mode
+    record_security_audit(
+        db,
+        event_type=tx_event_type,
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="custody",
+        entity_id=event.id,
+        request=request,
+        details={"evidence_code": ev.evidence_code, "decision": payload.decision},
+        blockchain_tx_id=tx.tx_id,
+    )
+    create_notification(
+        db,
+        user_id=event.sender_id,
+        title=f"Custody Transfer {payload.decision}: {ev.evidence_code}",
+        message=f"{current_user.full_name} {payload.decision.lower()} transfer of {ev.title}.",
+        category="CUSTODY",
+        link_path="/custody",
+    )
     db.commit()
     db.refresh(event)
     return _custody_to_response(db, event)
+
+
+@router.get("/report")
+def export_custody_report(
+    evidence_id: str | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    events = list_custody_events(evidence_id=evidence_id, status_filter=None, current_user=current_user, db=db)
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_by": current_user.email,
+        "total_events": len(events),
+        "events": [e.model_dump(mode="json") for e in events],
+    }
 
 
 @router.patch("/{event_id}")
