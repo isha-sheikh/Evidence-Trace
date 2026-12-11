@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, or_, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_token_claims, get_current_user
 from app.core.config import get_settings
 from app.core.logging import logger
-from app.core.rate_limit import limit_auth
+from app.core.rate_limit import get_client_ip, limit_auth
 from app.core.security import (
     create_access_token,
     generate_one_time_token,
@@ -40,7 +42,7 @@ from app.schemas.schemas import (
     ResetPasswordRequest,
     UserResponse,
 )
-from app.services.email_service import EmailService
+from app.services.email_service import EmailDeliveryError, EmailService
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -96,22 +98,34 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
         expires_at=datetime.now(timezone.utc) + timedelta(hours=settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS),
     )
     db.add(auth_token)
-    db.commit()
+    db.flush()
 
     verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={raw_token}"
-    EmailService().send_email(
-        to_email=user.email,
-        subject="Verify your EvidenceTrace account",
-        body_text=(
-            f"Hello {user.full_name},\n\n"
-            f"Please verify your EvidenceTrace digital forensics account by opening:\n{verify_url}\n\n"
-            f"This link expires in {settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS} hours."
-        ),
-        metadata={"token_type": "email_verify", "verification_url": verify_url, "token": raw_token},
+    try:
+        delivery = EmailService().send_email(
+            to_email=user.email,
+            subject="Verify your EvidenceTrace account",
+            body_text=(
+                f"Hello {user.full_name},\n\n"
+                f"Please verify your EvidenceTrace digital forensics account by opening:\n{verify_url}\n\n"
+                f"This link expires in {settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS} hours."
+            ),
+            metadata={"token_type": "email_verify", "verification_url": verify_url, "token": raw_token},
+        )
+    except EmailDeliveryError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    db.commit()
+    logger.info("New user registered: user_id=%s delivery_mode=%s", user.id, delivery.mode)
+    msg = (
+        "Registration successful. Verification email sent to your inbox. Please verify your email before signing in."
+        if delivery.mode == "smtp"
+        else "Registration successful. Local dev outbox mode is active (no external SMTP configured); use the Verify Email page dev outbox helper to retrieve your token."
     )
-    logger.info("New user registered: user_id=%s", user.id)
     return {
-        "message": "Registration successful. Please verify your email address before signing in.",
+        "message": msg,
+        "delivery_mode": delivery.mode,
         "user": _to_user_response(user).model_dump(),
     }
 
@@ -146,29 +160,104 @@ def verify_email(payload: EmailVerificationRequest, db: Session = Depends(get_db
 
 @router.post("/resend-verification", dependencies=[Depends(limit_auth)])
 def resend_verification(payload: ResendVerificationRequest, db: Session = Depends(get_db)) -> dict:
+    settings = get_settings()
     normalized_email = payload.email.strip().lower()
     user = db.execute(select(User).where(User.email == normalized_email, User.is_deleted.is_(False))).scalar_one_or_none()
+    delivery_mode = settings.EMAIL_MODE
     if user and not user.is_verified:
-        settings = get_settings()
+        now = datetime.now(timezone.utc)
+        # Invalidate prior unused verification tokens for this user
+        db.execute(
+            update(AuthToken)
+            .where(
+                AuthToken.user_id == user.id,
+                AuthToken.token_type == "email_verify",
+                AuthToken.used_at.is_(None),
+            )
+            .values(used_at=now)
+        )
         raw_token, token_hash = generate_one_time_token()
         db.add(
             AuthToken(
                 user_id=user.id,
                 token_type="email_verify",
                 token_hash=token_hash,
-                expires_at=datetime.now(timezone.utc) + timedelta(hours=settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS),
+                expires_at=now + timedelta(hours=settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS),
             )
         )
-        db.commit()
+        db.flush()
         verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={raw_token}"
-        EmailService().send_email(
-            to_email=user.email,
-            subject="Verify your EvidenceTrace account",
-            body_text=f"Verify your account: {verify_url}",
-            metadata={"token_type": "email_verify", "verification_url": verify_url, "token": raw_token},
+        try:
+            delivery = EmailService().send_email(
+                to_email=user.email,
+                subject="Verify your EvidenceTrace account",
+                body_text=(
+                    f"Hello {user.full_name},\n\n"
+                    f"Verify your account using this link (expires in {settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS} hours):\n"
+                    f"{verify_url}"
+                ),
+                metadata={"token_type": "email_verify", "verification_url": verify_url, "token": raw_token},
+            )
+            delivery_mode = delivery.mode
+        except EmailDeliveryError as exc:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        db.commit()
+
+    msg = (
+        "If an unverified account exists for that email, a verification link has been sent."
+        if delivery_mode == "smtp"
+        else "If an unverified account exists for that email, a verification link was written to the local development outbox."
+    )
+    return {"message": msg, "delivery_mode": delivery_mode}
+
+
+@router.get("/dev-outbox")
+def get_dev_outbox(
+    request: Request,
+    email: str | None = Query(default=None),
+) -> dict:
+    """
+    Development-only helper to retrieve verification/reset tokens when EMAIL_MODE=outbox.
+    Strictly disabled (404) in production, test, or SMTP mode, and restricted to loopback clients.
+    """
+    settings = get_settings()
+    if settings.APP_ENV != "development" or settings.EMAIL_MODE != "outbox":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available.")
+
+    client_ip = get_client_ip(request)
+    if client_ip not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Localhost access only.")
+
+    outbox_dir = Path(settings.EMAIL_OUTBOX_DIR)
+    if not outbox_dir.exists():
+        return {"email_mode": "outbox", "items": []}
+
+    target_email = email.strip().lower() if email else None
+    items: list[dict] = []
+    for path in sorted(outbox_dir.glob("*.json"), reverse=True)[:25]:
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if target_email and (entry.get("to") or "").lower() != target_email:
+            continue
+        meta = entry.get("metadata") or {}
+        items.append(
+            {
+                "id": entry.get("id"),
+                "to": entry.get("to"),
+                "subject": entry.get("subject"),
+                "sent_at": entry.get("sent_at"),
+                "token_type": meta.get("token_type"),
+                "verification_url": meta.get("verification_url"),
+                "reset_url": meta.get("reset_url"),
+                "token": meta.get("token"),
+            }
         )
-    # Generic response prevents email enumeration
-    return {"message": "If an unverified account exists for that email, a verification link has been sent."}
+        if len(items) >= 5:
+            break
+    return {"email_mode": "outbox", "items": items}
 
 
 @router.post("/login", response_model=AuthResponse, dependencies=[Depends(limit_auth)])
@@ -245,18 +334,23 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
                 expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES),
             )
         )
-        db.commit()
+        db.flush()
         reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={raw_token}"
-        EmailService().send_email(
-            to_email=user.email,
-            subject="EvidenceTrace Password Reset",
-            body_text=(
-                f"Hello {user.full_name},\n\n"
-                f"Reset your password using this link (expires in {settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES} minutes):\n"
-                f"{reset_url}"
-            ),
-            metadata={"token_type": "password_reset", "reset_url": reset_url, "token": raw_token},
-        )
+        try:
+            EmailService().send_email(
+                to_email=user.email,
+                subject="EvidenceTrace Password Reset",
+                body_text=(
+                    f"Hello {user.full_name},\n\n"
+                    f"Reset your password using this link (expires in {settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES} minutes):\n"
+                    f"{reset_url}"
+                ),
+                metadata={"token_type": "password_reset", "reset_url": reset_url, "token": raw_token},
+            )
+        except EmailDeliveryError as exc:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        db.commit()
     return {"message": "If an account exists for that email, password reset instructions have been sent."}
 
 
@@ -335,9 +429,16 @@ def change_password(
         current_user.password_hash = hash_password(payload.new_password)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
-    current_user.tokens_valid_after = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    current_user.tokens_valid_after = now
     db.commit()
-    return {"message": "Password changed successfully. Please re-authenticate on other sessions."}
+    settings = get_settings()
+    fresh_token, _jti, _exp = create_access_token(current_user.id, current_user.role, current_user.email)
+    return {
+        "message": "Password changed successfully. Other active sessions have been invalidated.",
+        "access_token": fresh_token,
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    }
 
 
 @router.post("/delete-account")

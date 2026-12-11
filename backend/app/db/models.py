@@ -216,7 +216,7 @@ class BlockchainTransaction(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     tx_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
-    block_number: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    block_number: Mapped[int] = mapped_column(BigInteger, unique=True, nullable=False)
     previous_tx_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)

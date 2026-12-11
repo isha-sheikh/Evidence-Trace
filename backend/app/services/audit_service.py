@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from fastapi import Request
@@ -27,6 +28,7 @@ def record_access_audit(
     ip_addr = get_client_ip(request) if request else None
     ua = (request.headers.get("user-agent") or "")[:500] if request else None
     meta = metadata or {}
+    audit_id = str(uuid.uuid4())
 
     tx_id: str | None = None
     tx_mode = "simulation"
@@ -39,6 +41,7 @@ def record_access_audit(
             entity_id=evidence_id,
             actor_id=user_id,
             payload={
+                "audit_id": audit_id,
                 "evidence_id": evidence_id,
                 "user_id": user_id,
                 "action": action,
@@ -49,6 +52,7 @@ def record_access_audit(
         tx_mode = tx.mode
 
     log = AccessAuditLog(
+        id=audit_id,
         evidence_id=evidence_id,
         user_id=user_id,
         action=action,

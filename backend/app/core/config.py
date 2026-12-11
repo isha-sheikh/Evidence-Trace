@@ -6,20 +6,46 @@ import base64
 import os
 import secrets
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-_EPHEMERAL_DEV_JWT = secrets.token_urlsafe(48)
-_EPHEMERAL_DEV_AES = base64.b64encode(os.urandom(32)).decode("ascii")
-_EPHEMERAL_DEV_HMAC = secrets.token_hex(32)
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+def _load_or_create_dev_secret(name: str, generator) -> str:
+    """Persist dev-only fallback secrets across local reloads without touching .env or test/prod."""
+    if os.environ.get("APP_ENV", "development") != "development":
+        return generator()
+    if os.environ.get(name):
+        return os.environ[name]
+    secrets_file = _BACKEND_DIR / ".dev_secrets.local"
+    data: dict[str, str] = {}
+    if secrets_file.exists():
+        try:
+            import json
+            data = json.loads(secrets_file.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    if isinstance(data.get(name), str) and data[name]:
+        return data[name]
+    value = generator()
+    data[name] = value
+    try:
+        import json
+        secrets_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+    return value
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(_PROJECT_ROOT / ".env"), str(_BACKEND_DIR / ".env"), ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -36,13 +62,19 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./evidencetrace_dev.db"
 
-    JWT_SECRET_KEY: str = Field(default=_EPHEMERAL_DEV_JWT)
+    JWT_SECRET_KEY: str = Field(
+        default_factory=lambda: _load_or_create_dev_secret("JWT_SECRET_KEY", lambda: secrets.token_urlsafe(48))
+    )
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     EMAIL_VERIFY_TOKEN_EXPIRE_HOURS: int = 24
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
 
-    AES_256_MASTER_KEY_B64: str = Field(default=_EPHEMERAL_DEV_AES)
+    AES_256_MASTER_KEY_B64: str = Field(
+        default_factory=lambda: _load_or_create_dev_secret(
+            "AES_256_MASTER_KEY_B64", lambda: base64.b64encode(os.urandom(32)).decode("ascii")
+        )
+    )
 
     STORAGE_BACKEND: Literal["minio", "local"] = "local"
     MINIO_ENDPOINT: str = "localhost:9000"
@@ -59,7 +91,9 @@ class Settings(BaseSettings):
     FABRIC_CHANNEL_NAME: str = "evidencechannel"
     FABRIC_CHAINCODE_NAME: str = "evidencetrace"
     FABRIC_MSP_ID: str = "ForensicsOrg1MSP"
-    FABRIC_LEDGER_SIGNING_KEY: str = Field(default=_EPHEMERAL_DEV_HMAC)
+    FABRIC_LEDGER_SIGNING_KEY: str = Field(
+        default_factory=lambda: _load_or_create_dev_secret("FABRIC_LEDGER_SIGNING_KEY", lambda: secrets.token_hex(32))
+    )
 
     EMAIL_MODE: Literal["smtp", "outbox"] = "outbox"
     EMAIL_OUTBOX_DIR: str = "./email_outbox"
@@ -108,6 +142,10 @@ class Settings(BaseSettings):
                 raise ValueError("Production requires MINIO_ACCESS_KEY and MINIO_SECRET_KEY.")
             if "*" in self.cors_origins:
                 raise ValueError("Wildcard CORS origins are forbidden in production.")
+            if self.EMAIL_MODE == "smtp" and (not self.SMTP_HOST or self.SMTP_HOST == "localhost"):
+                raise ValueError("Production SMTP mode requires a valid external SMTP_HOST.")
+            if self.EMAIL_MODE == "smtp" and self.SMTP_USERNAME and (not self.SMTP_PASSWORD or "CHANGE_ME" in self.SMTP_PASSWORD):
+                raise ValueError("Production SMTP mode requires valid SMTP_PASSWORD.")
         return self
 
 

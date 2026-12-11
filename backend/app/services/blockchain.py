@@ -99,6 +99,8 @@ class BlockchainService:
         headers = {"Content-Type": "application/json"}
         if settings.FABRIC_GATEWAY_API_KEY:
             headers["X-Gateway-Key"] = settings.FABRIC_GATEWAY_API_KEY
+        fn_name = self._map_chaincode_fn(event_type)
+        chaincode_args = self._build_chaincode_args(event_type, entity_id, actor_id, payload)
         try:
             with httpx.Client(timeout=10.0) as client:
                 resp = client.post(
@@ -108,14 +110,14 @@ class BlockchainService:
                         "channel": settings.FABRIC_CHANNEL_NAME,
                         "chaincode": settings.FABRIC_CHAINCODE_NAME,
                         "mspId": settings.FABRIC_MSP_ID,
-                        "function": self._map_chaincode_fn(event_type),
-                        "args": {
+                        "function": fn_name,
+                        "arguments": chaincode_args,
+                        "meta": {
                             "eventType": event_type,
                             "entityType": entity_type,
                             "entityId": entity_id,
                             "actorId": actor_id,
                             "payloadHash": payload_hash,
-                            "payload": payload,
                         },
                     },
                 )
@@ -128,6 +130,64 @@ class BlockchainService:
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Hyperledger Fabric network unavailable while FABRIC_MODE=fabric.",
             ) from exc
+
+    @staticmethod
+    def _build_chaincode_args(
+        event_type: str,
+        entity_id: str,
+        actor_id: str,
+        payload: dict[str, Any],
+    ) -> list[str]:
+        if event_type == "EVIDENCE_REGISTERED":
+            return [
+                str(payload.get("evidence_id", entity_id)),
+                str(payload.get("evidence_code", "")),
+                str(payload.get("case_id", "")),
+                str(payload.get("sha256_hash", "")),
+                str(payload.get("evidence_type", "")),
+                str(payload.get("purpose", "")),
+                str(payload.get("registered_by", actor_id)),
+            ]
+        if event_type == "DERIVATIVE_LINKED":
+            return [
+                str(payload.get("parent_evidence_id", "")),
+                str(payload.get("child_evidence_id", entity_id)),
+                str(payload.get("parent_hash", "")),
+                str(payload.get("child_hash", "")),
+                str(payload.get("operation", "")),
+                str(payload.get("user_id", actor_id)),
+            ]
+        if event_type == "CUSTODY_INITIATED":
+            return [
+                str(payload.get("custody_event_id", entity_id)),
+                str(payload.get("evidence_id", "")),
+                str(payload.get("sender_id", actor_id)),
+                str(payload.get("receiver_id", "")),
+                str(payload.get("location", "")),
+                str(payload.get("purpose", "")),
+            ]
+        if event_type in ("CUSTODY_ACKNOWLEDGED", "CUSTODY_REJECTED"):
+            return [
+                str(payload.get("custody_event_id", entity_id)),
+                str(payload.get("decision", "")),
+            ]
+        if event_type == "INTEGRITY_VERIFIED":
+            return [
+                str(payload.get("verification_id", entity_id)),
+                str(payload.get("evidence_id", "")),
+                str(payload.get("computed_sha256", "")),
+                str(payload.get("registered_sha256", "")),
+                str(payload.get("result", "")),
+                str(payload.get("verified_by_id", actor_id)),
+            ]
+        # ACCESS_AUDIT or fallback
+        return [
+            str(payload.get("audit_id", entity_id)),
+            str(payload.get("evidence_id", entity_id)),
+            str(payload.get("user_id", actor_id)),
+            str(payload.get("action", event_type)),
+            json.dumps(payload.get("metadata", {}), sort_keys=True, separators=(",", ":"), default=str),
+        ]
 
     @staticmethod
     def _map_chaincode_fn(event_type: str) -> str:

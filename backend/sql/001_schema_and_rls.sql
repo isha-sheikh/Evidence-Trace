@@ -185,7 +185,7 @@ CREATE TABLE IF NOT EXISTS verification_logs (
 CREATE TABLE IF NOT EXISTS blockchain_transactions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tx_id VARCHAR(128) UNIQUE NOT NULL,
-    block_number BIGINT NOT NULL,
+    block_number BIGINT UNIQUE NOT NULL,
     previous_tx_hash CHAR(64) NOT NULL,
     payload_hash CHAR(64) NOT NULL,
     event_type VARCHAR(64) NOT NULL,
@@ -337,6 +337,16 @@ CREATE POLICY evidence_insert_policy ON evidence_items FOR INSERT WITH CHECK (
 
 DROP POLICY IF EXISTS evidence_update_policy ON evidence_items;
 CREATE POLICY evidence_update_policy ON evidence_items FOR UPDATE USING (
+    app_user_role() = 'Administrator'
+    OR current_custodian_id = app_user_id()
+    OR registered_by_id = app_user_id()
+    OR EXISTS (
+        SELECT 1 FROM custody_events ce
+        WHERE ce.evidence_id = evidence_items.id
+          AND ce.receiver_id = app_user_id()
+          AND ce.status = 'PENDING'
+    )
+) WITH CHECK (
     app_user_role() = 'Administrator'
     OR current_custodian_id = app_user_id()
     OR registered_by_id = app_user_id()

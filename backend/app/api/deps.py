@@ -8,7 +8,7 @@ from typing import Callable
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token
@@ -55,7 +55,7 @@ def get_current_user(
         valid_after = user.tokens_valid_after
         if valid_after.tzinfo is None:
             valid_after = valid_after.replace(tzinfo=timezone.utc)
-        if datetime.fromtimestamp(iat, tz=timezone.utc) < valid_after:
+        if datetime.fromtimestamp(float(iat), tz=timezone.utc) < valid_after:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired due to security update.")
 
     if not user.is_verified:
@@ -168,3 +168,23 @@ def get_authorized_evidence(
         return ev
 
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to this evidence record.")
+
+
+def authorized_evidence_ids_stmt(user: User):
+    """Return a SQLAlchemy selectable of EvidenceItem.id values the user is authorized to read."""
+    if user.role in ("Administrator", "Verifier"):
+        return select(EvidenceItem.id)
+    owned_or_member_cases = (
+        select(ForensicCase.id)
+        .outerjoin(CaseMember, CaseMember.case_id == ForensicCase.id)
+        .where(or_(ForensicCase.owner_id == user.id, CaseMember.user_id == user.id))
+    )
+    transfer_evidence_ids = select(CustodyEvent.evidence_id).where(CustodyEvent.receiver_id == user.id)
+    return select(EvidenceItem.id).where(
+        or_(
+            EvidenceItem.registered_by_id == user.id,
+            EvidenceItem.current_custodian_id == user.id,
+            EvidenceItem.case_id.in_(owned_or_member_cases),
+            EvidenceItem.id.in_(transfer_evidence_ids),
+        )
+    )

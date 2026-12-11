@@ -1,0 +1,14 @@
+{
+  "name": "evidencetrace-fabric-gateway",
+  "version": "1.0.0",
+  "description": "Hyperledger Fabric v2.5 Gateway REST bridge for EvidenceTrace backend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.12.2",
+    "@hyperledger/fabric-gateway": "^1.7.0",
+    "express": "^4.21.1"
+  }
+}

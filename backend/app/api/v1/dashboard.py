@@ -1,0 +1,187 @@
+"""Dashboard aggregation endpoints (Module 7: real metrics, charts & activity feed)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import authorized_evidence_ids_stmt, get_current_user
+from app.core.config import get_settings
+from app.db.models import (
+    AccessAuditLog,
+    BlockchainTransaction,
+    CaseMember,
+    CustodyEvent,
+    EvidenceItem,
+    EvidenceLineage,
+    ForensicCase,
+    User,
+    VerificationLog,
+)
+from app.db.session import get_db
+
+router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
+
+
+@router.get("/summary")
+def get_dashboard_summary(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    settings = get_settings()
+    is_privileged = current_user.role in ("Administrator", "Verifier")
+
+    if is_privileged:
+        case_filter = select(ForensicCase.id)
+        ev_filter = select(EvidenceItem.id)
+    else:
+        member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
+        case_filter = select(ForensicCase.id).where(
+            or_(ForensicCase.owner_id == current_user.id, ForensicCase.id.in_(member_case_ids))
+        )
+        ev_filter = authorized_evidence_ids_stmt(current_user)
+
+    total_cases = db.execute(select(func.count(ForensicCase.id)).where(ForensicCase.id.in_(case_filter))).scalar_one()
+    active_cases = db.execute(
+        select(func.count(ForensicCase.id)).where(
+            ForensicCase.id.in_(case_filter),
+            ForensicCase.status.in_(["OPEN", "IN_PROGRESS", "UNDER_REVIEW"]),
+        )
+    ).scalar_one()
+
+    total_evidence = db.execute(select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter))).scalar_one()
+    original_evidence = db.execute(
+        select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter), EvidenceItem.generation == 0)
+    ).scalar_one()
+    derivative_evidence = total_evidence - original_evidence
+
+    pending_transfers = db.execute(
+        select(func.count(CustodyEvent.id)).where(
+            CustodyEvent.status == "PENDING",
+            or_(
+                CustodyEvent.evidence_id.in_(ev_filter),
+                CustodyEvent.receiver_id == current_user.id,
+            ),
+        )
+    ).scalar_one()
+
+    verified_match_count = db.execute(
+        select(func.count(VerificationLog.id)).where(
+            VerificationLog.evidence_id.in_(ev_filter),
+            VerificationLog.result == "VERIFIED_MATCH",
+        )
+    ).scalar_one()
+    verified_mismatch_count = db.execute(
+        select(func.count(VerificationLog.id)).where(
+            VerificationLog.evidence_id.in_(ev_filter),
+            VerificationLog.result == "MISMATCH_MODIFIED",
+        )
+    ).scalar_one()
+
+    lineage_links_count = db.execute(
+        select(func.count(EvidenceLineage.id)).where(EvidenceLineage.child_evidence_id.in_(ev_filter))
+    ).scalar_one()
+
+    # Evidence by type breakdown
+    type_rows = db.execute(
+        select(EvidenceItem.evidence_type, func.count(EvidenceItem.id))
+        .where(EvidenceItem.id.in_(ev_filter))
+        .group_by(EvidenceItem.evidence_type)
+    ).all()
+    evidence_by_type = [{"type": t, "count": c} for t, c in type_rows]
+
+    # Audit action breakdown (VIEW, DOWNLOAD, DERIVE, TRANSFER, EXPORT)
+    audit_rows = db.execute(
+        select(AccessAuditLog.action, func.count(AccessAuditLog.id))
+        .where(AccessAuditLog.evidence_id.in_(ev_filter))
+        .group_by(AccessAuditLog.action)
+    ).all()
+    audit_map = {a: c for a, c in audit_rows}
+    audit_breakdown = [
+        {"action": act, "count": audit_map.get(act, 0)}
+        for act in ("VIEW", "DOWNLOAD", "DERIVE", "TRANSFER", "EXPORT")
+    ]
+
+    # Recent audit events
+    recent_audits = db.execute(
+        select(AccessAuditLog)
+        .where(AccessAuditLog.evidence_id.in_(ev_filter))
+        .order_by(AccessAuditLog.created_at.desc())
+        .limit(8)
+    ).scalars().all()
+    recent_activity = []
+    for log in recent_audits:
+        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == log.evidence_id)).scalar_one_or_none()
+        u = db.execute(select(User).where(User.id == log.user_id)).scalar_one_or_none()
+        recent_activity.append({
+            "id": log.id,
+            "action": log.action,
+            "evidence_id": log.evidence_id,
+            "evidence_code": ev.evidence_code if ev else None,
+            "user_name": u.full_name if u else None,
+            "blockchain_tx_id": log.blockchain_tx_id,
+            "blockchain_mode": log.blockchain_mode,
+            "created_at": log.created_at.isoformat(),
+        })
+
+    # Recent verification logs
+    recent_verifies = db.execute(
+        select(VerificationLog)
+        .where(VerificationLog.evidence_id.in_(ev_filter))
+        .order_by(VerificationLog.created_at.desc())
+        .limit(5)
+    ).scalars().all()
+    verification_feed = []
+    for v in recent_verifies:
+        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == v.evidence_id)).scalar_one_or_none()
+        verification_feed.append({
+            "id": v.id,
+            "evidence_id": v.evidence_id,
+            "evidence_code": ev.evidence_code if ev else None,
+            "result": v.result,
+            "computed_sha256": v.computed_sha256,
+            "created_at": v.created_at.isoformat(),
+        })
+
+    if is_privileged:
+        total_blockchain_tx = db.execute(select(func.count(BlockchainTransaction.id))).scalar_one()
+    else:
+        auth_custody_ids = select(CustodyEvent.id).where(CustodyEvent.evidence_id.in_(ev_filter))
+        auth_verify_ids = select(VerificationLog.id).where(VerificationLog.evidence_id.in_(ev_filter))
+        total_blockchain_tx = db.execute(
+            select(func.count(BlockchainTransaction.id)).where(
+                or_(
+                    BlockchainTransaction.actor_id == current_user.id,
+                    BlockchainTransaction.entity_id.in_(ev_filter),
+                    BlockchainTransaction.entity_id.in_(auth_custody_ids),
+                    BlockchainTransaction.entity_id.in_(auth_verify_ids),
+                )
+            )
+        ).scalar_one()
+
+    return {
+        "metrics": {
+            "total_cases": total_cases,
+            "active_cases": active_cases,
+            "total_evidence": total_evidence,
+            "original_evidence": original_evidence,
+            "derivative_evidence": derivative_evidence,
+            "lineage_links": lineage_links_count,
+            "pending_transfers": pending_transfers,
+            "verified_match": verified_match_count,
+            "verified_mismatch": verified_mismatch_count,
+            "total_blockchain_tx": total_blockchain_tx,
+        },
+        "blockchain": {
+            "mode": settings.FABRIC_MODE,
+            "channel": settings.FABRIC_CHANNEL_NAME,
+            "chaincode": settings.FABRIC_CHAINCODE_NAME,
+        },
+        "charts": {
+            "evidence_by_type": evidence_by_type,
+            "audit_breakdown": audit_breakdown,
+        },
+        "recent_activity": recent_activity,
+        "recent_verifications": verification_feed,
+    }

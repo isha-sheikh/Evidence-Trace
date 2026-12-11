@@ -184,3 +184,26 @@ def assign_case_member(
         db.add(CaseMember(case_id=case.id, user_id=target.id, case_role=payload.case_role, assigned_by=current_user.id))
         db.commit()
     return {"message": "Member assigned to case."}
+
+
+@router.delete("/{case_id}/members/{user_id}")
+def remove_case_member(
+    case_id: str,
+    user_id: str,
+    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    db: Session = Depends(get_db),
+) -> dict:
+    case = get_authorized_case(db, case_id, current_user, require_write=True)
+    if current_user.role != "Administrator" and case.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only case owner or Administrator can remove members.")
+    if user_id == case.owner_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot remove the case owner from the case.")
+
+    member = db.execute(
+        select(CaseMember).where(CaseMember.case_id == case.id, CaseMember.user_id == user_id)
+    ).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case member not found.")
+    db.delete(member)
+    db.commit()
+    return {"message": "Member removed from case."}

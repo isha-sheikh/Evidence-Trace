@@ -59,7 +59,7 @@ def create_access_token(user_id: str, role: str, email: str) -> tuple[str, str, 
         "type": "access",
         "iss": "evidencetrace",
         "aud": "evidencetrace-api",
-        "iat": int(now.timestamp()),
+        "iat": round(now.timestamp(), 6),
         "exp": int(expires_at.timestamp()),
     }
     token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)

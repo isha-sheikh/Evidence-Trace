@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "Fira Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "Fira Code", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #050a14;
+    color: #e2e8f0;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.forensic-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(6, 182, 212, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(6, 182, 212, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.forensic-card {
+  background: linear-gradient(180deg, rgba(13, 23, 42, 0.92) 0%, rgba(8, 15, 29, 0.96) 100%);
+  border: 1px solid rgba(34, 211, 238, 0.14);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(34, 211, 238, 0.07);
+}
+
+.forensic-card-glow {
+  border-color: rgba(34, 211, 238, 0.32);
+  box-shadow: 0 0 24px rgba(6, 182, 212, 0.12), inset 0 1px 0 rgba(34, 211, 238, 0.14);
+}
