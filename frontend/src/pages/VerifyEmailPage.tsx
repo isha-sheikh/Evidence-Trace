@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { MailCheck, RefreshCw, Terminal } from "lucide-react";
+import { ArrowRight, MailCheck, RefreshCw, Terminal } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { ErrorAlert, SuccessAlert } from "../components/ui/Primitives";
+import { Badge, ErrorAlert, SuccessAlert } from "../components/ui/Primitives";
 
 interface DevOutboxItem {
   id: string;
@@ -10,6 +10,7 @@ interface DevOutboxItem {
   subject: string;
   sent_at: string;
   token_type: string;
+  token_status?: "active" | "used" | "expired" | "verified" | "unknown";
   verification_url?: string;
   token?: string;
 }
@@ -23,9 +24,13 @@ export function VerifyEmailPage() {
   const [resendEmail, setResendEmail] = useState(params.get("email") || "");
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(navState?.notice || null);
   const [devOutbox, setDevOutbox] = useState<DevOutboxItem[] | null>(null);
+
+  // Prevent React 18 StrictMode double-invocation from consuming the single-use token twice
+  const lastAutoVerifiedTokenRef = useRef<string | null>(null);
 
   const loadDevOutbox = useCallback(async (emailFilter: string) => {
     try {
@@ -38,29 +43,49 @@ export function VerifyEmailPage() {
     }
   }, []);
 
-  const verifyToken = async (tok: string) => {
-    setError(null);
-    setSuccess(null);
-    setSubmitting(true);
-    try {
-      const res = await api.post<{ message: string }>("/auth/verify-email", { token: tok.trim() });
-      setSuccess(res.message);
-      await loadDevOutbox(resendEmail);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Email verification failed.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const verifyToken = useCallback(
+    async (tok: string) => {
+      const cleaned = tok.trim();
+      if (cleaned.length < 16) {
+        setError("Please enter a valid verification token (at least 16 characters).");
+        return;
+      }
+      setError(null);
+      setSuccess(null);
+      setSubmitting(true);
+      try {
+        const res = await api.post<{ message: string }>("/auth/verify-email", { token: cleaned });
+        setVerified(true);
+        setSuccess(res.message);
+        await loadDevOutbox(resendEmail);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setError(err.detail);
+          if (err.detail.toLowerCase().includes("already verified")) {
+            setVerified(true);
+          }
+        } else {
+          setError("Unable to reach the backend verification service. Confirm the API server is running.");
+        }
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [loadDevOutbox, resendEmail]
+  );
 
   useEffect(() => {
     const initial = params.get("token");
     if (initial) {
-      void verifyToken(initial);
+      if (lastAutoVerifiedTokenRef.current !== initial) {
+        lastAutoVerifiedTokenRef.current = initial;
+        setToken(initial);
+        void verifyToken(initial);
+      }
     } else {
       void loadDevOutbox(params.get("email") || "");
     }
-  }, [params, loadDevOutbox]);
+  }, [params, loadDevOutbox, verifyToken]);
 
   const handleResend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,13 +97,22 @@ export function VerifyEmailPage() {
         email: resendEmail.trim(),
       });
       setSuccess(res.message);
+      setToken("");
       await loadDevOutbox(resendEmail);
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Failed to resend verification email.");
+      setError(
+        err instanceof ApiError
+          ? err.detail
+          : "Unable to resend verification email. Confirm the backend server is running."
+      );
     } finally {
       setResending(false);
     }
   };
+
+  const loginUrl = resendEmail.trim()
+    ? `/login?email=${encodeURIComponent(resendEmail.trim())}`
+    : "/login";
 
   return (
     <div className="min-h-screen bg-[#050a14] forensic-grid-bg flex items-center justify-center p-4">
@@ -91,6 +125,15 @@ export function VerifyEmailPage() {
 
         <ErrorAlert message={error} />
         <SuccessAlert message={success} />
+
+        {verified && (
+          <Link
+            to={loginUrl}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+          >
+            Proceed to Sign In <ArrowRight className="h-4 w-4" />
+          </Link>
+        )}
 
         <form
           onSubmit={(e) => {
@@ -153,46 +196,76 @@ export function VerifyEmailPage() {
               </button>
             </div>
             <p className="text-[11px] text-amber-100/80 leading-relaxed">
-              Backend is running with <code className="font-mono">EMAIL_MODE=outbox</code>, so no email is sent to
-              Gmail. Configure <code className="font-mono">EMAIL_MODE=smtp</code> and Gmail App Password variables in{" "}
-              <code className="font-mono">.env</code> for real delivery.
+              Backend is running with <code className="font-mono">EMAIL_MODE=outbox</code>, so emails are saved locally
+              instead of sent over Gmail SMTP. Click <strong>Verify Now</strong> on your latest active token below.
             </p>
             {devOutbox.length === 0 ? (
               <div className="text-[11px] text-slate-400">No outbox verification emails found for this address yet.</div>
             ) : (
               <div className="space-y-2">
-                {devOutbox.slice(0, 2).map((item) => (
-                  <div key={item.id} className="rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 text-[11px] space-y-1.5">
-                    <div className="flex items-center justify-between text-slate-300">
-                      <span className="truncate font-medium">{item.to}</span>
-                      <span className="text-slate-500">{new Date(item.sent_at).toLocaleTimeString()}</span>
-                    </div>
-                    {item.token && (
-                      <div className="flex items-center gap-2">
-                        <code className="flex-1 truncate font-mono text-cyan-300">{item.token}</code>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (item.token) {
-                              setToken(item.token);
-                              void verifyToken(item.token);
-                            }
-                          }}
-                          className="shrink-0 cursor-pointer rounded bg-cyan-500/20 border border-cyan-400/40 px-2 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/30"
+                {devOutbox.slice(0, 3).map((item) => {
+                  const status = item.token_status || "unknown";
+                  const canVerify = status === "active" || status === "unknown";
+                  return (
+                    <div key={item.id} className="rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 text-[11px] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-slate-300">
+                        <span className="truncate font-medium">{item.to}</span>
+                        <Badge
+                          variant={
+                            status === "active"
+                              ? "cyan"
+                              : status === "verified"
+                              ? "emerald"
+                              : status === "expired"
+                              ? "red"
+                              : "slate"
+                          }
                         >
-                          Verify Now
-                        </button>
+                          {status === "active"
+                            ? "Active"
+                            : status === "verified"
+                            ? "Verified"
+                            : status === "used"
+                            ? "Superseded"
+                            : status === "expired"
+                            ? "Expired"
+                            : "Outbox"}
+                        </Badge>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      {item.token && (
+                        <div className="flex items-center gap-2">
+                          <code className="flex-1 truncate font-mono text-cyan-300">{item.token}</code>
+                          {canVerify ? (
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => {
+                                if (item.token) {
+                                  setToken(item.token);
+                                  void verifyToken(item.token);
+                                }
+                              }}
+                              className="shrink-0 cursor-pointer rounded bg-cyan-500/20 border border-cyan-400/40 px-2 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-50"
+                            >
+                              Verify Now
+                            </button>
+                          ) : (
+                            <span className="shrink-0 text-[10px] text-slate-500">
+                              {status === "verified" ? "Account active" : "Inactive"}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
         )}
 
         <div className="text-center text-xs">
-          <Link to="/login" className="text-cyan-400 hover:underline">Proceed to Sign In</Link>
+          <Link to={loginUrl} className="text-cyan-400 hover:underline">Proceed to Sign In</Link>
         </div>
       </div>
     </div>

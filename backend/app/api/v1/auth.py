@@ -13,7 +13,14 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_token_claims, get_current_user
 from app.core.config import get_settings
 from app.core.logging import logger
-from app.core.rate_limit import get_client_ip, limit_auth
+from app.core.rate_limit import (
+    get_client_ip,
+    limit_auth,
+    limit_auth_register,
+    limit_auth_resend,
+    limit_auth_reset,
+    limit_auth_verify,
+)
 from app.core.security import (
     create_access_token,
     generate_one_time_token,
@@ -63,7 +70,7 @@ def _to_user_response(user: User) -> UserResponse:
     )
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_auth)])
+@router.post("/register", status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_auth_register)])
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     normalized_email = payload.email.strip().lower()
     existing = db.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
@@ -130,27 +137,37 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     }
 
 
-@router.post("/verify-email", dependencies=[Depends(limit_auth)])
+@router.post("/verify-email", dependencies=[Depends(limit_auth_verify)])
 def verify_email(payload: EmailVerificationRequest, db: Session = Depends(get_db)) -> dict:
-    token_hash = hash_one_time_token(payload.token)
+    token_hash = hash_one_time_token(payload.token.strip())
     record = db.execute(
         select(AuthToken).where(
             AuthToken.token_hash == token_hash,
             AuthToken.token_type == "email_verify",
-            AuthToken.used_at.is_(None),
         )
     ).scalar_one_or_none()
     if record is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or already used verification token.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification token.")
+
+    user = db.execute(select(User).where(User.id == record.user_id)).scalar_one_or_none()
+    if user is None or user.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    if record.used_at is not None:
+        if user.is_verified:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This verification token has already been used. Your email is already verified — you may sign in.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or already used verification token. Please use the latest verification link or resend.",
+        )
 
     now = datetime.now(timezone.utc)
     exp = record.expires_at if record.expires_at.tzinfo else record.expires_at.replace(tzinfo=timezone.utc)
     if exp < now:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification token has expired.")
-
-    user = db.execute(select(User).where(User.id == record.user_id)).scalar_one_or_none()
-    if user is None or user.is_deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
     user.is_verified = True
     record.used_at = now
@@ -158,7 +175,7 @@ def verify_email(payload: EmailVerificationRequest, db: Session = Depends(get_db
     return {"message": "Email verified successfully. You may now sign in."}
 
 
-@router.post("/resend-verification", dependencies=[Depends(limit_auth)])
+@router.post("/resend-verification", dependencies=[Depends(limit_auth_resend)])
 def resend_verification(payload: ResendVerificationRequest, db: Session = Depends(get_db)) -> dict:
     settings = get_settings()
     normalized_email = payload.email.strip().lower()
@@ -216,6 +233,7 @@ def resend_verification(payload: ResendVerificationRequest, db: Session = Depend
 def get_dev_outbox(
     request: Request,
     email: str | None = Query(default=None),
+    db: Session = Depends(get_db),
 ) -> dict:
     """
     Development-only helper to retrieve verification/reset tokens when EMAIL_MODE=outbox.
@@ -234,15 +252,39 @@ def get_dev_outbox(
         return {"email_mode": "outbox", "items": []}
 
     target_email = email.strip().lower() if email else None
-    items: list[dict] = []
-    for path in sorted(outbox_dir.glob("*.json"), reverse=True)[:25]:
+    loaded: list[tuple[str, dict]] = []
+    for path in outbox_dir.glob("*.json"):
         try:
             entry = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             continue
         if target_email and (entry.get("to") or "").lower() != target_email:
             continue
+        sort_key = str(entry.get("sent_at") or "")
+        loaded.append((sort_key, entry))
+
+    loaded.sort(key=lambda pair: pair[0], reverse=True)
+    now = datetime.now(timezone.utc)
+    items: list[dict] = []
+    for _, entry in loaded[:5]:
         meta = entry.get("metadata") or {}
+        raw_tok = meta.get("token")
+        tok_status = "unknown"
+        if isinstance(raw_tok, str) and raw_tok:
+            rec = db.execute(
+                select(AuthToken).where(AuthToken.token_hash == hash_one_time_token(raw_tok))
+            ).scalar_one_or_none()
+            if rec is not None:
+                usr = db.execute(select(User).where(User.id == rec.user_id)).scalar_one_or_none()
+                exp = rec.expires_at if rec.expires_at.tzinfo else rec.expires_at.replace(tzinfo=timezone.utc)
+                if rec.token_type == "email_verify" and usr is not None and usr.is_verified:
+                    tok_status = "verified"
+                elif rec.used_at is not None:
+                    tok_status = "used"
+                elif exp < now:
+                    tok_status = "expired"
+                else:
+                    tok_status = "active"
         items.append(
             {
                 "id": entry.get("id"),
@@ -250,13 +292,12 @@ def get_dev_outbox(
                 "subject": entry.get("subject"),
                 "sent_at": entry.get("sent_at"),
                 "token_type": meta.get("token_type"),
+                "token_status": tok_status,
                 "verification_url": meta.get("verification_url"),
                 "reset_url": meta.get("reset_url"),
-                "token": meta.get("token"),
+                "token": raw_tok,
             }
         )
-        if len(items) >= 5:
-            break
     return {"email_mode": "outbox", "items": items}
 
 
@@ -294,7 +335,9 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
     db.commit()
 
     settings = get_settings()
-    token, _jti, _exp = create_access_token(user.id, user.role, user.email)
+    token, _jti, _exp = create_access_token(
+        user.id, user.role, user.email, not_before_or_at=user.tokens_valid_after
+    )
     return AuthResponse(
         access_token=token,
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
@@ -317,7 +360,7 @@ def logout(
     return {"message": "Signed out and session token invalidated."}
 
 
-@router.post("/forgot-password", dependencies=[Depends(limit_auth)])
+@router.post("/forgot-password", dependencies=[Depends(limit_auth_reset)])
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> dict:
     normalized_email = payload.email.strip().lower()
     user = db.execute(
@@ -354,9 +397,9 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
     return {"message": "If an account exists for that email, password reset instructions have been sent."}
 
 
-@router.post("/reset-password", dependencies=[Depends(limit_auth)])
+@router.post("/reset-password", dependencies=[Depends(limit_auth_reset)])
 def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
-    token_hash = hash_one_time_token(payload.token)
+    token_hash = hash_one_time_token(payload.token.strip())
     record = db.execute(
         select(AuthToken).where(
             AuthToken.token_hash == token_hash,
@@ -420,6 +463,7 @@ def update_profile(
 @router.post("/change-password")
 def change_password(
     payload: ChangePasswordRequest,
+    claims: dict = Depends(get_current_token_claims),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -431,9 +475,23 @@ def change_password(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     now = datetime.now(timezone.utc)
     current_user.tokens_valid_after = now
+    jti = claims.get("jti")
+    exp_ts = claims.get("exp")
+    if jti and exp_ts is not None:
+        existing_revoked = db.execute(select(RevokedToken).where(RevokedToken.jti == jti)).scalar_one_or_none()
+        if existing_revoked is None:
+            db.add(
+                RevokedToken(
+                    jti=jti,
+                    user_id=current_user.id,
+                    expires_at=datetime.fromtimestamp(float(exp_ts), tz=timezone.utc),
+                )
+            )
     db.commit()
     settings = get_settings()
-    fresh_token, _jti, _exp = create_access_token(current_user.id, current_user.role, current_user.email)
+    fresh_token, _jti, _exp = create_access_token(
+        current_user.id, current_user.role, current_user.email, not_before_or_at=now
+    )
     return {
         "message": "Password changed successfully. Other active sessions have been invalidated.",
         "access_token": fresh_token,

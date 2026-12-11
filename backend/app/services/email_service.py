@@ -64,20 +64,24 @@ class EmailService:
                     f"SMTP email delivery failed ({type(exc).__name__}). Verify SMTP_HOST, SMTP_PORT, and TLS settings."
                 ) from exc
 
-        outbox = Path(settings.EMAIL_OUTBOX_DIR)
-        outbox.mkdir(parents=True, exist_ok=True)
-        entry = {
-            "id": str(uuid.uuid4()),
-            "to": to_email,
-            "subject": subject,
-            "body": body_text,
-            "metadata": metadata or {},
-            "sent_at": datetime.now(timezone.utc).isoformat(),
-        }
-        path = outbox / f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}_{uuid.uuid4().hex[:8]}.json"
-        path.write_text(json.dumps(entry, indent=2), encoding="utf-8")
-        logger.info("Email written to local development outbox (subject=%s)", subject)
-        return EmailDeliveryResult(delivered=True, mode="outbox")
+        try:
+            outbox = Path(settings.EMAIL_OUTBOX_DIR)
+            outbox.mkdir(parents=True, exist_ok=True)
+            entry = {
+                "id": str(uuid.uuid4()),
+                "to": to_email,
+                "subject": subject,
+                "body": body_text,
+                "metadata": metadata or {},
+                "sent_at": datetime.now(timezone.utc).isoformat(),
+            }
+            path = outbox / f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}_{uuid.uuid4().hex[:8]}.json"
+            path.write_text(json.dumps(entry, indent=2), encoding="utf-8")
+            logger.info("Email written to local development outbox (subject=%s)", subject)
+            return EmailDeliveryResult(delivered=True, mode="outbox")
+        except OSError as exc:
+            logger.error("Failed writing email to local outbox dir=%s (%s)", settings.EMAIL_OUTBOX_DIR, type(exc).__name__)
+            raise EmailDeliveryError("Failed to persist email in local development outbox.") from exc
 
     @staticmethod
     def _validate_smtp_settings() -> None:

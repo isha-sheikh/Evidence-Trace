@@ -8,6 +8,7 @@ import hmac
 import os
 import re
 import secrets
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -46,9 +47,21 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, role: str, email: str) -> tuple[str, str, datetime]:
+def create_access_token(
+    user_id: str,
+    role: str,
+    email: str,
+    *,
+    not_before_or_at: datetime | None = None,
+) -> tuple[str, str, datetime]:
     settings = get_settings()
     now = datetime.now(timezone.utc)
+    if not_before_or_at is not None:
+        min_dt = not_before_or_at if not_before_or_at.tzinfo else not_before_or_at.replace(tzinfo=timezone.utc)
+        # Ensure rounded NumericDate iat is strictly after tokens_valid_after even on coarse OS clock ticks
+        while datetime.fromtimestamp(round(now.timestamp(), 6), tz=timezone.utc) <= min_dt:
+            time.sleep(0.002)
+            now = datetime.now(timezone.utc)
     expires_at = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     jti = str(uuid.uuid4())
     payload: dict[str, Any] = {

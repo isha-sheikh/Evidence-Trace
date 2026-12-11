@@ -39,7 +39,7 @@ class SlidingWindowRateLimiter:
                 retry_after = max(1, int(window - (now - q[0])))
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Rate limit exceeded. Please retry later.",
+                    detail=f"Rate limit exceeded. Please retry in {retry_after} seconds.",
                     headers={"Retry-After": str(retry_after)},
                 )
             q.append(now)
@@ -57,9 +57,33 @@ def get_client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def limit_auth(request: Request) -> None:
+def _auth_limit(request: Request, scope: str) -> None:
     settings = get_settings()
-    rate_limiter.check(get_client_ip(request), "auth", settings.AUTH_RATE_LIMIT_PER_MINUTE)
+    limit = settings.AUTH_RATE_LIMIT_PER_MINUTE
+    # Allow comfortable local dev verification/testing on loopback without weakening prod/test limits
+    if settings.APP_ENV == "development" and get_client_ip(request) in {"127.0.0.1", "::1", "localhost"}:
+        limit = max(limit, 60)
+    rate_limiter.check(get_client_ip(request), scope, limit)
+
+
+def limit_auth(request: Request) -> None:
+    _auth_limit(request, "auth")
+
+
+def limit_auth_register(request: Request) -> None:
+    _auth_limit(request, "auth_register")
+
+
+def limit_auth_verify(request: Request) -> None:
+    _auth_limit(request, "auth_verify")
+
+
+def limit_auth_resend(request: Request) -> None:
+    _auth_limit(request, "auth_resend")
+
+
+def limit_auth_reset(request: Request) -> None:
+    _auth_limit(request, "auth_reset")
 
 
 def limit_upload(request: Request) -> None:

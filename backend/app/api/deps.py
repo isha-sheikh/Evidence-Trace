@@ -55,7 +55,7 @@ def get_current_user(
         valid_after = user.tokens_valid_after
         if valid_after.tzinfo is None:
             valid_after = valid_after.replace(tzinfo=timezone.utc)
-        if datetime.fromtimestamp(float(iat), tz=timezone.utc) < valid_after:
+        if datetime.fromtimestamp(float(iat), tz=timezone.utc) <= valid_after:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired due to security update.")
 
     if not user.is_verified:

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Lock, ShieldEllipsis } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../lib/api";
@@ -9,14 +9,17 @@ import { ErrorAlert } from "../components/ui/Primitives";
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const [params] = useSearchParams();
+  const [email, setEmail] = useState(params.get("email") || "");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsVerify, setNeedsVerify] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNeedsVerify(false);
     if (!email.trim() || !password) {
       setError("Please enter both email and password.");
       return;
@@ -27,7 +30,14 @@ export function LoginPage() {
       trackEvent("user_login", "/login");
       navigate("/dashboard");
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Unable to sign in.");
+      if (err instanceof ApiError) {
+        setError(err.detail);
+        if (err.status === 403 && err.detail.toLowerCase().includes("verified")) {
+          setNeedsVerify(true);
+        }
+      } else {
+        setError("Unable to sign in. Confirm the backend API server is running.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -46,6 +56,17 @@ export function LoginPage() {
         </div>
 
         <ErrorAlert message={error} />
+        {needsVerify && (
+          <div className="rounded-lg border border-cyan-500/35 bg-cyan-950/30 px-3.5 py-2.5 text-xs text-cyan-200 flex items-center justify-between gap-2">
+            <span>Complete email verification before signing in.</span>
+            <Link
+              to={`/verify-email?email=${encodeURIComponent(email.trim())}`}
+              className="shrink-0 font-semibold text-cyan-300 hover:underline"
+            >
+              Verify Email →
+            </Link>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

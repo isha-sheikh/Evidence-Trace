@@ -9,6 +9,7 @@ interface DevOutboxResetItem {
   to: string;
   sent_at: string;
   token_type: string;
+  token_status?: string;
   token?: string;
 }
 
@@ -23,7 +24,11 @@ export function ForgotPasswordPage() {
     try {
       const q = emailFilter.trim() ? `?email=${encodeURIComponent(emailFilter.trim())}` : "";
       const res = await api.get<{ email_mode: string; items: DevOutboxResetItem[] }>(`/auth/dev-outbox${q}`);
-      setDevOutbox(res.items.filter((item) => item.token_type === "password_reset"));
+      setDevOutbox(
+        res.items.filter(
+          (item) => item.token_type === "password_reset" && item.token_status !== "used" && item.token_status !== "expired"
+        )
+      );
     } catch {
       setDevOutbox(null);
     }

@@ -97,7 +97,12 @@ export function AppShell({
             const Icon = item.icon;
             const active =
               location.pathname === item.to ||
-              (item.to !== "/dashboard" && location.pathname.startsWith(item.to + "/"));
+              (item.to === "/evidence" &&
+                location.pathname.startsWith("/evidence/") &&
+                location.pathname !== "/evidence/register") ||
+              (item.to !== "/dashboard" &&
+                item.to !== "/evidence" &&
+                location.pathname.startsWith(item.to + "/"));
             return (
               <Link
                 key={item.to}
