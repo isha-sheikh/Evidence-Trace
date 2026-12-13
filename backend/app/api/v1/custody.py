@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user, require_roles
+from app.core.permissions import CAN_INITIATE_CUSTODY, CAN_READ_ALL_CASES, ROLE_ADMIN, normalize_role
 from app.db.models import CustodyEvent, EvidenceItem, User
 from app.db.session import get_db
 from app.schemas.schemas import (
@@ -58,7 +59,7 @@ def list_custody_events(
     if evidence_id:
         _ = get_authorized_evidence(db, evidence_id, current_user, require_modify=False)
         stmt = stmt.where(CustodyEvent.evidence_id == evidence_id)
-    elif current_user.role not in ("Administrator", "Verifier"):
+    elif normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         auth_ev_ids = authorized_evidence_ids_stmt(current_user)
         stmt = stmt.where(
             or_(
@@ -77,11 +78,11 @@ def list_custody_events(
 def initiate_custody_transfer(
     payload: CustodyTransferCreateRequest,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_INITIATE_CUSTODY)),
     db: Session = Depends(get_db),
 ) -> CustodyEventResponse:
     ev = get_authorized_evidence(db, payload.evidence_id, current_user, require_modify=False)
-    if current_user.role != "Administrator" and ev.current_custodian_id != current_user.id:
+    if normalize_role(current_user.role) != ROLE_ADMIN and ev.current_custodian_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the current custodian or Administrator may initiate a custody transfer.",
@@ -192,7 +193,7 @@ def acknowledge_custody_transfer(
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Custody event not found.")
 
-    if current_user.role != "Administrator" and event.receiver_id != current_user.id:
+    if normalize_role(current_user.role) != ROLE_ADMIN and event.receiver_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the designated receiver or Administrator can acknowledge this transfer.",

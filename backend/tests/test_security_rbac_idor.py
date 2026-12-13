@@ -103,7 +103,7 @@ def test_05_admin_least_privilege_boundaries(client: TestClient):
     assert client.patch(
         f"/api/v1/users/{admin_id}",
         headers=auth_headers(admin_tok),
-        json={"role": "Investigator"},
+        json={"role": "Forensic Investigator"},
     ).status_code == 400
     # Admin cannot delete registered evidence (forensic retention)
     assert client.delete(f"/api/v1/evidence/{ev['id']}", headers=auth_headers(admin_tok)).status_code == 403
@@ -318,7 +318,7 @@ def test_13_derivative_lineage_multi_generation_preserved(client: TestClient):
     orig_bytes = b"raw-mobile-backup"
     _, gen0 = _setup_case_and_evidence(client, tok, "CASE-LIN-1", content=orig_bytes)
 
-    gen1_bytes = b"extracted-chat-messages"
+    gen1_bytes = b'{"messages":[{"id":1,"body":"extracted-chat-messages"}]}'
     gen1_resp = client.post(
         f"/api/v1/evidence/{gen0['id']}/derivatives",
         headers=auth_headers(tok),
@@ -335,7 +335,7 @@ def test_13_derivative_lineage_multi_generation_preserved(client: TestClient):
     assert gen1["generation"] == 1
     assert gen1["parent_evidence_id"] == gen0["id"]
 
-    gen2_bytes = b"final-court-report-pdf"
+    gen2_bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
     gen2_resp = client.post(
         f"/api/v1/evidence/{gen1['id']}/derivatives",
         headers=auth_headers(tok),

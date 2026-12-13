@@ -1,11 +1,13 @@
-"""Off-chain evidence storage service (MinIO + AES-256-GCM encryption + SHA-256 integrity)."""
+"""Off-chain evidence storage service (MinIO + AES-256-GCM encryption + SHA-256 + content validation)."""
 
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import uuid
+import zipfile
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
@@ -25,7 +27,42 @@ ALLOWED_EXTENSIONS = {
 
 BLOCKED_EXTENSIONS = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".sh", ".js", ".mjs", ".svg", ".html", ".htm", ".php"}
 
+BLOCKED_MIME_TYPES = {
+    "text/html",
+    "image/svg+xml",
+    "application/javascript",
+    "text/javascript",
+    "application/x-msdownload",
+    "application/x-dosexec",
+    "application/x-sh",
+    "application/x-httpd-php",
+}
+
+EXPECTED_MIME_PREFIXES: dict[str, tuple[str, ...]] = {
+    ".png": ("image/png", "application/octet-stream"),
+    ".jpg": ("image/jpeg", "image/jpg", "application/octet-stream"),
+    ".jpeg": ("image/jpeg", "image/jpg", "application/octet-stream"),
+    ".webp": ("image/webp", "application/octet-stream"),
+    ".bmp": ("image/bmp", "image/x-ms-bmp", "application/octet-stream"),
+    ".tiff": ("image/tiff", "application/octet-stream"),
+    ".tif": ("image/tiff", "application/octet-stream"),
+    ".gif": ("image/gif", "application/octet-stream"),
+    ".pdf": ("application/pdf", "application/x-pdf", "application/octet-stream"),
+    ".doc": ("application/msword", "application/octet-stream"),
+    ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip", "application/octet-stream"),
+    ".xls": ("application/vnd.ms-excel", "application/octet-stream"),
+    ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/zip", "application/octet-stream"),
+    ".txt": ("text/plain", "application/octet-stream"),
+    ".log": ("text/plain", "text/x-log", "application/octet-stream"),
+    ".csv": ("text/csv", "application/csv", "text/plain", "application/vnd.ms-excel", "application/octet-stream"),
+    ".json": ("application/json", "text/json", "text/plain", "application/octet-stream"),
+    ".xml": ("application/xml", "text/xml", "text/plain", "application/octet-stream"),
+    ".zip": ("application/zip", "application/x-zip-compressed", "application/octet-stream"),
+}
+
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]")
+_EXEC_MAGIC_HEADERS = (b"MZ", b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
 def sanitize_filename(filename: str | None) -> str:
@@ -44,13 +81,108 @@ def sanitize_filename(filename: str | None) -> str:
     return cleaned[:200]
 
 
+def validate_file_content(ext: str, content_type: str, raw_bytes: bytes) -> None:
+    """Verify MIME compatibility, reject disguised executables/HTML, and check magic bytes / structure."""
+    if content_type in BLOCKED_MIME_TYPES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsafe MIME type rejected.")
+
+    allowed_mimes = EXPECTED_MIME_PREFIXES.get(ext)
+    if allowed_mimes and content_type not in allowed_mimes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"MIME type '{content_type}' does not match '{ext}' file extension.",
+        )
+
+    # Disguised executable protection across standard documents, images, text, and archives
+    if ext not in {".dd", ".e01", ".pcap", ".pcapng"} and raw_bytes.startswith(_EXEC_MAGIC_HEADERS):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Executable payload signature detected inside uploaded file.",
+        )
+
+    if ext == ".pdf":
+        if not raw_bytes.lstrip().startswith(b"%PDF-"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed PDF file (missing %PDF- signature).")
+    elif ext == ".png":
+        if not raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed PNG image header.")
+    elif ext in {".jpg", ".jpeg"}:
+        if not raw_bytes.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed JPEG image header.")
+    elif ext == ".gif":
+        if not (raw_bytes.startswith(b"GIF87a") or raw_bytes.startswith(b"GIF89a")):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed GIF image header.")
+    elif ext == ".webp":
+        if len(raw_bytes) < 12 or not (raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed WEBP image header.")
+    elif ext == ".bmp":
+        if not raw_bytes.startswith(b"BM"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed BMP image header.")
+    elif ext in {".tiff", ".tif"}:
+        if not (raw_bytes.startswith(b"II*\x00") or raw_bytes.startswith(b"MM\x00*")):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed TIFF image header.")
+    elif ext in {".doc", ".xls", ".msg"}:
+        if not raw_bytes.startswith(_OLE2_MAGIC):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Malformed {ext.upper().lstrip('.')} document (invalid compound file header).",
+            )
+    elif ext in {".docx", ".xlsx"}:
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                names = set(zf.namelist())
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Malformed {ext.upper().lstrip('.')} archive structure.",
+            ) from exc
+        if "[Content_Types].xml" not in names:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid {ext.upper().lstrip('.')} container (missing [Content_Types].xml).",
+            )
+        expected_dir = "word/" if ext == ".docx" else "xl/"
+        if not any(n.startswith(expected_dir) for n in names):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid {ext.upper().lstrip('.')} archive contents.",
+            )
+    elif ext == ".zip":
+        if not zipfile.is_zipfile(io.BytesIO(raw_bytes)):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed ZIP archive.")
+    elif ext in {".txt", ".csv", ".log", ".json", ".xml"}:
+        sample = raw_bytes[:8192]
+        has_utf16_bom = sample.startswith((b"\xff\xfe", b"\xfe\xff"))
+        if not has_utf16_bom and b"\x00" in sample:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Binary NUL bytes not permitted in {ext} file.")
+        try:
+            decoded = raw_bytes.decode("utf-16" if has_utf16_bom else "utf-8")
+        except UnicodeDecodeError:
+            try:
+                decoded = raw_bytes.decode("latin-1")
+            except UnicodeDecodeError as exc:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid text encoding.") from exc
+        stripped = decoded.lstrip().lower()
+        if ext in {".txt", ".csv", ".log"} and (stripped.startswith("<!doctype html") or stripped.startswith("<html") or stripped.startswith("<script")):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Active HTML/script payload rejected in text upload.")
+        if ext == ".json":
+            try:
+                json.loads(decoded)
+            except Exception as exc:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed JSON document.") from exc
+        if ext == ".xml":
+            if "<!entity" in stripped:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="External/DTD ENTITY declarations are forbidden in XML.")
+            if "<" not in decoded or ">" not in decoded:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed XML document.")
+
+
 async def read_validated_upload(file: UploadFile) -> tuple[str, str, bytes, str]:
-    """Read upload with strict size limit, filename sanitization, and SHA-256 computation."""
+    """Read upload with strict size limit, filename sanitization, content inspection, and SHA-256 computation."""
     settings = get_settings()
     safe_name = sanitize_filename(file.filename)
+    ext = Path(safe_name).suffix.lower()
     content_type = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
-    if content_type in {"text/html", "image/svg+xml", "application/javascript", "text/javascript"}:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsafe MIME type rejected.")
 
     chunks: list[bytes] = []
     total = 0
@@ -70,6 +202,7 @@ async def read_validated_upload(file: UploadFile) -> tuple[str, str, bytes, str]
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file cannot be empty.")
 
     raw_bytes = b"".join(chunks)
+    validate_file_content(ext, content_type, raw_bytes)
     sha256_hex = compute_sha256_bytes(raw_bytes)
     return safe_name, content_type, raw_bytes, sha256_hex
 
@@ -122,6 +255,12 @@ class EvidenceStorageService:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid storage path.")
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(ciphertext)
+            try:
+                os.chmod(vault_root, 0o700)
+                os.chmod(dest.parent, 0o700)
+                os.chmod(dest, 0o600)
+            except OSError:
+                pass
 
         return bucket, object_key, iv_b64
 

@@ -6,6 +6,7 @@ import { Badge, Card, EmptyState, ErrorAlert, LoadingState, SuccessAlert } from 
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
 import { formatDateTime } from "../lib/format";
+import { canReviewApprovals, isAdmin } from "../lib/roles";
 import type { AppNotification, ApprovalRequest } from "../types";
 
 export function NotificationsApprovalsPage() {
@@ -72,7 +73,7 @@ export function NotificationsApprovalsPage() {
     }
   };
 
-  const canReview = user?.role === "Administrator" || user?.role === "Verifier";
+  const canReview = canReviewApprovals(user?.role);
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   return (
@@ -165,7 +166,7 @@ export function NotificationsApprovalsPage() {
                   const canAct =
                     a.status === "PENDING" &&
                     canReview &&
-                    (user?.role === "Administrator" ||
+                    (isAdmin(user?.role) ||
                       (a.request_type !== "LEGAL_HOLD_RELEASE" && a.request_type !== "EVIDENCE_DISPOSITION"));
                   return (
                     <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs space-y-2">

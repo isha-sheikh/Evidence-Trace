@@ -12,6 +12,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_authorized_case, get_current_user, require_roles
+from app.core.permissions import (
+    CAN_CLOSE_CASE,
+    CAN_CREATE_CASE,
+    CAN_DELETE_EMPTY_CASE,
+    CAN_EDIT_CASE,
+    CAN_READ_ALL_CASES,
+    ROLE_ADMIN,
+    normalize_role,
+)
 from app.core.rate_limit import limit_upload
 from app.db.models import (
     AccessAuditLog,
@@ -22,6 +31,7 @@ from app.db.models import (
     EvidenceItem,
     EvidenceLineage,
     ForensicCase,
+    SecurityAuditLog,
     User,
     VerificationLog,
 )
@@ -38,6 +48,7 @@ from app.schemas.schemas import (
 )
 from app.services.audit_service import create_notification, record_security_audit
 from app.services.blockchain import BlockchainService
+from app.services.pdf_report import DISCLAIMER_TEXT, ForensicPdfBuilder, PdfSection
 from app.services.storage import EvidenceStorageService, read_validated_upload
 
 router = APIRouter(prefix="/cases", tags=["Cases"])
@@ -74,7 +85,7 @@ def list_cases(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[CaseResponse]:
-    if current_user.role in ("Administrator", "Verifier"):
+    if normalize_role(current_user.role) in CAN_READ_ALL_CASES:
         cases = db.execute(select(ForensicCase).order_by(ForensicCase.created_at.desc())).scalars().all()
     else:
         member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
@@ -94,7 +105,7 @@ def list_cases(
 def create_case(
     payload: CaseCreateRequest,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_CREATE_CASE)),
     db: Session = Depends(get_db),
 ) -> CaseResponse:
     existing = db.execute(select(ForensicCase).where(ForensicCase.case_number == payload.case_number.strip())).scalar_one_or_none()
@@ -144,10 +155,17 @@ def update_case(
     case_id: str,
     payload: CaseUpdateRequest,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_EDIT_CASE)),
     db: Session = Depends(get_db),
 ) -> CaseResponse:
     case = get_authorized_case(db, case_id, current_user, require_write=True)
+    role = normalize_role(current_user.role)
+    closing_now = payload.status == "CLOSED" and case.status != "CLOSED"
+    if closing_now and role not in CAN_CLOSE_CASE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a Forensic Investigator, Senior Investigator / Supervisor, or Administrator may close a case.",
+        )
     if payload.title is not None:
         case.title = payload.title.strip()
     if payload.description is not None:
@@ -160,6 +178,8 @@ def update_case(
         case.incident_date = payload.incident_date
     if payload.priority is not None:
         case.priority = payload.priority
+
+    closure_tx_id: str | None = None
     if payload.status is not None:
         if payload.status == "CLOSED":
             reason = (payload.closed_reason or case.closed_reason or "").strip()
@@ -168,20 +188,49 @@ def update_case(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail="Closing a case requires a closure reason (at least 5 characters).",
                 )
+            if closing_now:
+                pending_custody = db.execute(
+                    select(func.count(CustodyEvent.id))
+                    .join(EvidenceItem, EvidenceItem.id == CustodyEvent.evidence_id)
+                    .where(EvidenceItem.case_id == case.id, CustodyEvent.status == "PENDING")
+                ).scalar_one()
+                if pending_custody > 0:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Resolve all pending custody transfers in this case before closing it.",
+                    )
+                tx = BlockchainService().record_transaction(
+                    db,
+                    event_type="CASE_CLOSED",
+                    entity_type="case",
+                    entity_id=case.id,
+                    actor_id=current_user.id,
+                    payload={"case_id": case.id, "case_number": case.case_number, "closed_reason": reason},
+                )
+                closure_tx_id = tx.tx_id
+                case.closed_at = datetime.now(timezone.utc)
+                case.closed_by_id = current_user.id
+                db.add(
+                    CaseNote(
+                        case_id=case.id,
+                        author_id=current_user.id,
+                        note_type="CLOSURE",
+                        content=f"Case closed: {reason}",
+                    )
+                )
             case.closed_reason = reason
-            case.closed_at = datetime.now(timezone.utc)
-            case.closed_by_id = current_user.id
         case.status = payload.status
     case.updated_at = datetime.now(timezone.utc)
     record_security_audit(
         db,
-        event_type="CASE_CLOSE" if case.status == "CLOSED" and payload.status == "CLOSED" else "CASE_UPDATE",
+        event_type="CASE_CLOSE" if closing_now else "CASE_UPDATE",
         actor_email=current_user.email,
         user_id=current_user.id,
         entity_type="case",
         entity_id=case.id,
         request=request,
-        details={"status": case.status, "priority": case.priority},
+        details={"status": case.status, "priority": case.priority, "closed_reason": case.closed_reason},
+        blockchain_tx_id=closure_tx_id,
     )
     db.commit()
     db.refresh(case)
@@ -193,7 +242,7 @@ def close_case(
     case_id: str,
     payload: CaseCloseRequest,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_CLOSE_CASE)),
     db: Session = Depends(get_db),
 ) -> CaseResponse:
     case = get_authorized_case(db, case_id, current_user, require_write=True)
@@ -254,11 +303,11 @@ def close_case(
 def delete_case(
     case_id: str,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_DELETE_EMPTY_CASE)),
     db: Session = Depends(get_db),
 ) -> dict:
     case = get_authorized_case(db, case_id, current_user, require_write=True)
-    if current_user.role != "Administrator" and case.owner_id != current_user.id:
+    if normalize_role(current_user.role) != ROLE_ADMIN and case.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the case owner or Administrator can delete a case.")
     ev_count = db.execute(select(func.count(EvidenceItem.id)).where(EvidenceItem.case_id == case.id)).scalar_one()
     if ev_count > 0:
@@ -311,11 +360,11 @@ def assign_case_member(
     case_id: str,
     payload: CaseMemberAssignRequest,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_EDIT_CASE)),
     db: Session = Depends(get_db),
 ) -> dict:
     case = get_authorized_case(db, case_id, current_user, require_write=True)
-    if current_user.role != "Administrator" and case.owner_id != current_user.id:
+    if normalize_role(current_user.role) != ROLE_ADMIN and case.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only case owner or Administrator can assign members.")
 
     target = db.execute(select(User).where(User.id == payload.user_id, User.is_active.is_(True), User.is_deleted.is_(False))).scalar_one_or_none()
@@ -354,11 +403,11 @@ def remove_case_member(
     case_id: str,
     user_id: str,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_EDIT_CASE)),
     db: Session = Depends(get_db),
 ) -> dict:
     case = get_authorized_case(db, case_id, current_user, require_write=True)
-    if current_user.role != "Administrator" and case.owner_id != current_user.id:
+    if normalize_role(current_user.role) != ROLE_ADMIN and case.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only case owner or Administrator can remove members.")
     if user_id == case.owner_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot remove the case owner from the case.")
@@ -415,7 +464,7 @@ def add_case_note(
     case_id: str,
     payload: CaseNoteCreateRequest,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_EDIT_CASE)),
     db: Session = Depends(get_db),
 ) -> CaseNoteResponse:
     case = get_authorized_case(db, case_id, current_user, require_write=True)
@@ -487,7 +536,7 @@ async def upload_case_document(
     title: str = Form(..., min_length=2, max_length=255),
     doc_type: str = Form(default="AUTHORIZATION"),
     file: UploadFile = File(...),
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_EDIT_CASE)),
     db: Session = Depends(get_db),
 ) -> CaseDocumentResponse:
     if doc_type not in VALID_DOC_TYPES:
@@ -642,7 +691,7 @@ def get_case_timeline(
 def generate_case_forensic_report(
     case_id: str,
     request: Request,
-    fmt: str = Query(default="json", pattern="^(json|html)$"),
+    fmt: str = Query(default="json", pattern="^(json|html|pdf)$"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -758,6 +807,117 @@ def generate_case_forensic_report(
 
     if fmt == "json":
         return report_data
+
+    if fmt == "pdf":
+        report_id = f"CERT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
+        ev_map = {e.id: e for e in ev_items}
+        allowed_entities = {case.id, *ev_ids}
+        case_audit_events = (
+            db.execute(
+                select(AccessAuditLog)
+                .where(AccessAuditLog.evidence_id.in_(ev_ids))
+                .order_by(AccessAuditLog.created_at.desc())
+                .limit(60)
+            )
+            .scalars()
+            .all()
+            if ev_ids
+            else []
+        )
+        case_security_events = (
+            db.execute(
+                select(SecurityAuditLog)
+                .where(SecurityAuditLog.entity_id.in_(allowed_entities))
+                .order_by(SecurityAuditLog.created_at.desc())
+                .limit(60)
+            )
+            .scalars()
+            .all()
+        )
+        builder = ForensicPdfBuilder(
+            report_id=report_id,
+            title="CASE FORENSIC AUDIT CERTIFICATE",
+            subtitle=f"{case.case_number} - {case.title}",
+            generated_at=report_data["report_generated_at"],
+            generated_by=f"{current_user.full_name} ({current_user.email})",
+        )
+        builder.add_section(
+            PdfSection(
+                heading="1. Case Summary",
+                kv_rows=[
+                    ("Case Number / ID", f"{case.case_number} ({case.id})"),
+                    ("Title & Priority", f"{case.title} [{case.priority}] | Status: {case.status}"),
+                    ("Incident Type", f"{case.incident_type} @ {case.incident_location or 'Unspecified'}"),
+                    ("Closure Reason", case.closed_reason or "Case Active"),
+                ],
+            )
+        )
+        builder.add_section(
+            PdfSection(
+                heading=f"2. Evidence & Baseline Hashes ({len(ev_items)})",
+                items=[
+                    [
+                        f"{e.evidence_code} (Gen {e.generation}) - {e.title} [{e.evidence_type}]",
+                        f"SHA-256: {e.sha256_hash}",
+                        f"Location: {e.storage_location} | Custody: {e.custody_status} | TX: {e.blockchain_tx_id or 'N/A'} ({e.blockchain_mode})",
+                    ]
+                    for e in ev_items
+                ],
+            )
+        )
+        builder.add_section(
+            PdfSection(
+                heading=f"3. Lineage & Custody Summary ({len(edges)} Edges, {len(custody)} Transfers)",
+                items=[
+                    *[
+                        [
+                            f"Lineage: {ev_map[ed.parent_evidence_id].evidence_code if ed.parent_evidence_id in ev_map else ed.parent_evidence_id} -> "
+                            f"{ev_map[ed.child_evidence_id].evidence_code if ed.child_evidence_id in ev_map else ed.child_evidence_id} ({ed.operation})",
+                            f"Tool: {ed.tool_name} v{ed.tool_version} | Child Hash: {ed.child_hash} | TX: {ed.blockchain_tx_id or 'N/A'}",
+                        ]
+                        for ed in edges
+                    ],
+                    *[
+                        [
+                            f"Custody [{c.status}]: {ev_map[c.evidence_id].evidence_code if c.evidence_id in ev_map else c.evidence_id} | {c.location}",
+                            f"Purpose: {c.purpose} | Time: {c.created_at.isoformat()} | TX: {c.blockchain_tx_id or 'N/A'}",
+                        ]
+                        for c in custody
+                    ],
+                ],
+            )
+        )
+        builder.add_section(
+            PdfSection(
+                heading=f"4. Relevant Case & Evidence Audit Events ({len(case_audit_events) + len(case_security_events)})",
+                items=[
+                    *[
+                        [
+                            f"[ACCESS:{a.action}] {ev_map[a.evidence_id].evidence_code if a.evidence_id in ev_map else a.evidence_id} | Time: {a.created_at.isoformat()}",
+                            f"IP: {a.ip_address or 'N/A'} | TX: {a.blockchain_tx_id or 'N/A'} ({a.blockchain_mode})",
+                        ]
+                        for a in case_audit_events[:40]
+                    ],
+                    *[
+                        [
+                            f"[{s.outcome}] {s.event_type} | Actor: {s.actor_email}",
+                            f"Time: {s.created_at.isoformat()} | TX: {s.blockchain_tx_id or 'N/A'}",
+                        ]
+                        for s in case_security_events[:40]
+                    ],
+                ],
+            )
+        )
+        builder.add_disclaimer_box(DISCLAIMER_TEXT)
+        return Response(
+            content=builder.build_bytes(),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{case.case_number}-audit-certificate.pdf"',
+                "X-Content-Type-Options": "nosniff",
+                "X-Report-Id": report_id,
+            },
+        )
 
     # Safe HTML report (all user fields HTML-escaped to prevent XSS)
     esc = html.escape

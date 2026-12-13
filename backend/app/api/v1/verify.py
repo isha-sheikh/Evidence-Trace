@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import hmac
 import uuid
+from datetime import datetime, timezone
+from typing import Literal
 
 from cryptography.exceptions import InvalidTag
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user
+from app.core.permissions import CAN_READ_ALL_CASES, normalize_role
 from app.core.rate_limit import limit_upload
 from app.core.security import compute_sha256_bytes
-from app.db.models import EvidenceItem, User, VerificationLog
+from app.db.models import EvidenceItem, ForensicCase, User, VerificationLog
 from app.db.session import get_db
-from app.schemas.schemas import VerificationResponse
-from app.services.audit_service import record_security_audit
+from app.schemas.schemas import TamperSimulationRequest, TamperSimulationResponse, VerificationResponse
+from app.services.audit_service import create_notification, record_security_audit
 from app.services.blockchain import BlockchainService
+from app.services.pdf_report import DISCLAIMER_TEXT, ForensicPdfBuilder, PdfSection
 from app.services.storage import EvidenceStorageService, read_validated_upload
 
 router = APIRouter(prefix="/verify", tags=["Integrity Verification"])
@@ -180,6 +185,140 @@ def verify_stored_vault_integrity(
     )
 
 
+@router.post("/{evidence_id}/simulate-tamper", response_model=TamperSimulationResponse)
+def simulate_tamper_detection(
+    evidence_id: str,
+    request: Request,
+    payload: TamperSimulationRequest = Body(default_factory=TamperSimulationRequest),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TamperSimulationResponse:
+    """
+    Safe controlled demonstration on an isolated in-memory copy.
+    Never modifies the registered original artifact or baseline SHA-256 hash.
+    """
+    ev = get_authorized_evidence(db, evidence_id, current_user, require_modify=False)
+    storage = EvidenceStorageService()
+    try:
+        isolated_copy = storage.retrieve_decrypted(
+            ev.minio_bucket,
+            ev.minio_object_key,
+            ev.encryption_iv_b64,
+            ev.case_id,
+            ev.evidence_code,
+        )
+    except (InvalidTag, HTTPException) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot execute controlled simulation because the stored evidence object is missing or failed decryption.",
+        ) from exc
+
+    pre_check_sha256 = compute_sha256_bytes(isolated_copy)
+    if not hmac.compare_digest(pre_check_sha256.lower(), ev.sha256_hash.lower()):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Stored file baseline already differs from registered SHA-256; resolve integrity check before running simulation.",
+        )
+
+    # Modify ONLY an isolated copy in memory
+    mutated = bytearray(isolated_copy)
+    if payload.mutation_mode == "flip_byte" and len(mutated) > 0:
+        mutated[0] ^= 0x01
+    else:
+        mutated.extend(b"\n[EVIDENCETRACE-CONTROLLED-SIMULATION-COPY]")
+    simulated_modified_sha256 = compute_sha256_bytes(bytes(mutated))
+
+    # Post-simulation re-read confirms stored original remains 100% untouched
+    post_original = storage.retrieve_decrypted(
+        ev.minio_bucket,
+        ev.minio_object_key,
+        ev.encryption_iv_b64,
+        ev.case_id,
+        ev.evidence_code,
+    )
+    post_check_sha256 = compute_sha256_bytes(post_original)
+    original_unchanged = hmac.compare_digest(post_check_sha256.lower(), ev.sha256_hash.lower())
+    mismatch_detected = not hmac.compare_digest(ev.sha256_hash.lower(), simulated_modified_sha256.lower())
+
+    simulation_id = f"SIM-{uuid.uuid4().hex[:12].upper()}"
+    now = datetime.now(timezone.utc)
+    tx = BlockchainService().record_transaction(
+        db,
+        event_type="TAMPER_SIMULATION",
+        entity_type="evidence",
+        entity_id=ev.id,
+        actor_id=current_user.id,
+        payload={
+            "simulation_id": simulation_id,
+            "is_simulation": True,
+            "evidence_id": ev.id,
+            "evidence_code": ev.evidence_code,
+            "mutation_mode": payload.mutation_mode,
+            "registered_sha256": ev.sha256_hash,
+            "simulated_modified_sha256": simulated_modified_sha256,
+            "original_unchanged": original_unchanged,
+            "performed_by_id": current_user.id,
+        },
+    )
+    record_security_audit(
+        db,
+        event_type="TAMPER_SIMULATION",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="evidence",
+        entity_id=ev.id,
+        outcome="SUCCESS",
+        request=request,
+        details={
+            "simulation_id": simulation_id,
+            "is_simulation": True,
+            "label": "CONTROLLED SIMULATION (NOT REAL-WORLD TAMPERING)",
+            "evidence_code": ev.evidence_code,
+            "mutation_mode": payload.mutation_mode,
+            "registered_sha256": ev.sha256_hash,
+            "simulated_modified_sha256": simulated_modified_sha256,
+            "original_unchanged": original_unchanged,
+            "notes": payload.notes.strip(),
+        },
+        blockchain_tx_id=tx.tx_id,
+    )
+    create_notification(
+        db,
+        user_id=current_user.id,
+        title=f"[SIMULATION] Integrity Mismatch Drill ({ev.evidence_code})",
+        message=(
+            f"Controlled tamper simulation {simulation_id} mutated an isolated copy via '{payload.mutation_mode}', "
+            f"detected SHA-256 divergence ({simulated_modified_sha256[:12]}...), and confirmed the registered artifact remains unchanged."
+        ),
+        category="SECURITY",
+        link_path=f"/verify?evidenceId={ev.id}",
+    )
+    db.commit()
+
+    return TamperSimulationResponse(
+        simulation_id=simulation_id,
+        is_simulation=True,
+        label="CONTROLLED SIMULATION — NOT REAL-WORLD TAMPERING",
+        evidence_id=ev.id,
+        evidence_code=ev.evidence_code,
+        evidence_title=ev.title,
+        mutation_mode=payload.mutation_mode,
+        registered_sha256=ev.sha256_hash,
+        pre_check_original_sha256=pre_check_sha256,
+        simulated_modified_sha256=simulated_modified_sha256,
+        post_check_original_sha256=post_check_sha256,
+        original_unchanged=original_unchanged,
+        mismatch_detected=mismatch_detected,
+        integrity_verdict="MISMATCH DETECTED ON ISOLATED COPY (SIMULATION)",
+        blockchain_tx_id=tx.tx_id,
+        blockchain_mode=tx.mode,
+        notification_created=True,
+        performed_by_id=current_user.id,
+        performed_by_name=current_user.full_name,
+        created_at=now,
+    )
+
+
 @router.get("/history", response_model=list[VerificationResponse])
 def list_verification_history(
     evidence_id: str | None = Query(default=None),
@@ -190,7 +329,7 @@ def list_verification_history(
     if evidence_id:
         _ = get_authorized_evidence(db, evidence_id, current_user, require_modify=False)
         stmt = stmt.where(VerificationLog.evidence_id == evidence_id)
-    elif current_user.role not in ("Administrator", "Verifier"):
+    elif normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         auth_ev_ids = authorized_evidence_ids_stmt(current_user)
         stmt = stmt.where(
             or_(VerificationLog.verified_by_id == current_user.id, VerificationLog.evidence_id.in_(auth_ev_ids))
@@ -202,11 +341,52 @@ def list_verification_history(
 @router.get("/{verification_id}/report")
 def get_verification_report(
     verification_id: str,
+    fmt: Literal["json", "pdf"] = Query(default="json"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+):
     log = db.execute(select(VerificationLog).where(VerificationLog.id == verification_id)).scalar_one_or_none()
     if log is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Verification record not found.")
-    _ = get_authorized_evidence(db, log.evidence_id, current_user, require_modify=False)
-    return _verify_to_response(db, log).model_dump(mode="json")
+    ev = get_authorized_evidence(db, log.evidence_id, current_user, require_modify=False)
+    resp = _verify_to_response(db, log)
+    if fmt == "json":
+        return resp.model_dump(mode="json")
+
+    case = db.execute(select(ForensicCase).where(ForensicCase.id == ev.case_id)).scalar_one_or_none()
+    report_id = f"VER-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{log.id[:8].upper()}"
+    builder = ForensicPdfBuilder(
+        report_id=report_id,
+        title="INTEGRITY VERIFICATION CERTIFICATE",
+        subtitle=f"{ev.evidence_code} - {resp.verdict_label}",
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_by=f"{current_user.full_name} ({current_user.email})",
+    )
+    builder.add_section(
+        PdfSection(
+            heading="1. Verification Result & Hash Comparison",
+            kv_rows=[
+                ("Verification ID", log.id),
+                ("Case Reference", f"{case.case_number} - {case.title}" if case else ev.case_id),
+                ("Evidence Code", f"{ev.evidence_code} (Gen {ev.generation}) - {ev.title}"),
+                ("Compared File", log.uploaded_filename),
+                ("Verdict", resp.verdict_label),
+                ("Computed SHA-256", log.computed_sha256),
+                ("Registered SHA-256", log.registered_sha256),
+                ("Verifier", resp.verified_by_name or log.verified_by_id),
+                ("Verified At (UTC)", log.created_at.isoformat()),
+                ("Ledger TX Ref", f"{log.blockchain_tx_id or 'None'} ({log.blockchain_mode})"),
+                ("Notes", log.notes or "-"),
+            ],
+        )
+    )
+    builder.add_disclaimer_box(DISCLAIMER_TEXT)
+    return Response(
+        content=builder.build_bytes(),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{ev.evidence_code}-verification-{log.id[:8]}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "X-Report-Id": report_id,
+        },
+    )

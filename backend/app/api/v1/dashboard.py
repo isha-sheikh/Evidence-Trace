@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_current_user
+from app.core.permissions import CAN_READ_ALL_CASES, normalize_role
 from app.core.config import get_settings
 from app.db.models import (
     AccessAuditLog,
@@ -34,7 +35,7 @@ def get_dashboard_summary(
     db: Session = Depends(get_db),
 ) -> dict:
     settings = get_settings()
-    is_privileged = current_user.role in ("Administrator", "Verifier")
+    is_privileged = normalize_role(current_user.role) in CAN_READ_ALL_CASES
 
     if is_privileged:
         case_filter = select(ForensicCase.id)

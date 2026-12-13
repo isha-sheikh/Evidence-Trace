@@ -41,9 +41,11 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def ensure_sqlite_migrations(target_engine) -> None:
-    """Idempotently add new columns to existing SQLite tables while preserving all data."""
+    """Idempotently add new columns and tables to existing SQLite databases while preserving all data."""
     if not str(target_engine.url).startswith("sqlite"):
         return
+    from app.db import models  # noqa: F401 - register ORM models before create_all
+
     Base.metadata.create_all(bind=target_engine)
     column_migrations: dict[str, list[tuple[str, str]]] = {
         "cases": [
@@ -76,6 +78,10 @@ def ensure_sqlite_migrations(target_engine) -> None:
             for col_name, col_def in cols:
                 if col_name not in existing_names:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"))
+
+        # Safely map legacy 3-role values to the 4-role model without losing any user accounts
+        conn.execute(text("UPDATE users SET role = 'Forensic Investigator' WHERE role = 'Investigator'"))
+        conn.execute(text("UPDATE users SET role = 'Senior Investigator / Supervisor' WHERE role = 'Verifier'"))
 
 
 def configure_engine(database_url: str) -> None:

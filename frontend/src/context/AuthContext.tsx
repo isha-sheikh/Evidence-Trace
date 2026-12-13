@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, getStoredToken, setStoredToken } from "../lib/api";
+import { api, getStoredToken, refreshAccessToken, SESSION_EXPIRED_EVENT, setStoredToken } from "../lib/api";
 import type { User } from "../types";
 
 interface AuthContextValue {
@@ -17,7 +17,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
 
   const refreshUser = useCallback(async () => {
-    const token = getStoredToken();
+    let token = getStoredToken();
+    if (!token) {
+      // Attempt silent refresh from HttpOnly cookie if available (e.g. after tab reopen/expired short JWT)
+      token = await refreshAccessToken();
+    }
     if (!token) {
       setUser(null);
       setLoading(false);
@@ -37,6 +41,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshUser();
   }, [refreshUser]);
+
+  useEffect(() => {
+    const onExpired = () => {
+      setStoredToken(null);
+      setUser(null);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   const login = useCallback(async (email: string, password: string): Promise<User> => {
     const res = await api.post<{ access_token: string; user: User }>("/auth/login", {

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user
 from app.core.config import get_settings
+from app.core.permissions import CAN_READ_ALL_CASES, normalize_role
 from app.db.models import BlockchainTransaction, CustodyEvent, User, VerificationLog
 from app.db.session import get_db
 from app.schemas.schemas import BlockchainTxResponse
@@ -64,7 +65,7 @@ def list_blockchain_transactions(
     db: Session = Depends(get_db),
 ) -> list[BlockchainTxResponse]:
     stmt = select(BlockchainTransaction)
-    if current_user.role not in ("Administrator", "Verifier"):
+    if normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         auth_ev_ids = authorized_evidence_ids_stmt(current_user)
         auth_custody_ids = select(CustodyEvent.id).where(CustodyEvent.evidence_id.in_(auth_ev_ids))
         auth_verify_ids = select(VerificationLog.id).where(VerificationLog.evidence_id.in_(auth_ev_ids))

@@ -5,6 +5,7 @@ import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge, SuccessAl
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
 import { formatDateTime } from "../lib/format";
+import { canTransferCustody, isAdmin } from "../lib/roles";
 import type { CustodyEvent, DirectoryUser, EvidenceItem } from "../types";
 
 export function CustodyPage() {
@@ -85,9 +86,13 @@ export function CustodyPage() {
     }
   };
 
-  const canTransfer = user?.role === "Administrator" || user?.role === "Investigator";
+  const canTransfer = canTransferCustody(user?.role);
   const myHeldEvidence = evidenceList.filter(
-    (e) => (user?.role === "Administrator" || e.current_custodian_id === user?.id) && e.custody_status !== "PENDING_TRANSFER"
+    (e) =>
+      (isAdmin(user?.role) || e.current_custodian_id === user?.id) &&
+      e.custody_status !== "PENDING_TRANSFER" &&
+      e.disposition_status !== "ARCHIVED" &&
+      e.disposition_status !== "DISPOSED"
   );
   const selectedEvidence = evidenceList.find((e) => e.id === evidenceId);
   const excludedCustodianId = selectedEvidence?.current_custodian_id || user?.id;
@@ -174,7 +179,7 @@ export function CustodyPage() {
       ) : (
         <div className="space-y-3">
           {events.map((ev) => {
-            const canAck = ev.status === "PENDING" && (ev.receiver_id === user?.id || user?.role === "Administrator");
+            const canAck = ev.status === "PENDING" && (ev.receiver_id === user?.id || isAdmin(user?.role));
             return (
               <Card key={ev.id} className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

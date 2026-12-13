@@ -11,6 +11,14 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.permissions import (
+    CAN_EDIT_CASE,
+    CAN_EDIT_EVIDENCE_META,
+    CAN_READ_ALL_CASES,
+    ROLE_ADMIN,
+    ROLE_SUPERVISOR,
+    normalize_role,
+)
 from app.core.security import decode_access_token
 from app.db.models import CaseMember, CustodyEvent, EvidenceItem, ForensicCase, RevokedToken, User
 from app.db.session import apply_rls_context, get_db
@@ -61,6 +69,7 @@ def get_current_user(
     if not user.is_verified:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email verification required.")
 
+    user.role = normalize_role(user.role)
     apply_rls_context(db, user.id, user.role)
     return user
 
@@ -77,8 +86,10 @@ def get_current_token_claims(
 
 
 def require_roles(*allowed_roles: str) -> Callable[[User], User]:
+    normalized_allowed = {normalize_role(r) for r in allowed_roles}
+
     def _guard(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role not in allowed_roles:
+        if normalize_role(current_user.role) not in normalized_allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient role permissions for this operation.",
@@ -99,12 +110,15 @@ def get_authorized_case(
     if case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
 
-    if user.role == "Administrator":
+    role = normalize_role(user.role)
+    if role == ROLE_ADMIN:
         return case
 
     if require_write:
-        if user.role != "Investigator":
+        if role not in CAN_EDIT_CASE:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Write access denied for this role.")
+        if role == ROLE_SUPERVISOR:
+            return case
         is_member = db.execute(
             select(CaseMember).where(CaseMember.case_id == case.id, CaseMember.user_id == user.id)
         ).scalar_one_or_none()
@@ -112,7 +126,7 @@ def get_authorized_case(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have write access to this case.")
         return case
 
-    if user.role == "Verifier":
+    if role in CAN_READ_ALL_CASES:
         return case
 
     is_member = db.execute(
@@ -134,17 +148,21 @@ def get_authorized_evidence(
     if ev is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence item not found.")
 
-    if user.role == "Administrator":
+    role = normalize_role(user.role)
+    if role == ROLE_ADMIN:
         return ev
 
     if require_modify:
-        if user.role != "Investigator":
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only authorized Investigators or Administrators can modify evidence.")
+        if role not in CAN_EDIT_EVIDENCE_META:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only authorized Police Officers, Forensic Investigators, or Administrators can modify evidence metadata.",
+            )
         if ev.registered_by_id != user.id and ev.current_custodian_id != user.id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not authorized to modify this evidence.")
         return ev
 
-    if user.role == "Verifier":
+    if role in CAN_READ_ALL_CASES:
         return ev
 
     # Investigator read access: owner/custodian/case member/custody receiver
@@ -172,7 +190,7 @@ def get_authorized_evidence(
 
 def authorized_evidence_ids_stmt(user: User):
     """Return a SQLAlchemy selectable of EvidenceItem.id values the user is authorized to read."""
-    if user.role in ("Administrator", "Verifier"):
+    if normalize_role(user.role) in CAN_READ_ALL_CASES:
         return select(EvidenceItem.id)
     owned_or_member_cases = (
         select(ForensicCase.id)

@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
+from app.core.permissions import PERMISSION_MATRIX, SYSTEM_ROLES, normalize_role
 from app.core.security import hash_password
-from app.db.models import User
+from app.db.models import RefreshToken, User
 from app.db.session import get_db
 from app.schemas.schemas import AdminUserCreateRequest, AdminUserUpdateRequest, UserResponse
 from app.services.audit_service import record_security_audit
@@ -25,13 +26,27 @@ def _serialize_user(u: User) -> UserResponse:
         full_name=u.full_name,
         organization=u.organization,
         badge_number=u.badge_number,
-        role=u.role,
+        role=normalize_role(u.role),
         is_active=u.is_active,
         is_verified=u.is_verified,
         onboarding_completed=u.onboarding_completed,
         analytics_opt_in=u.analytics_opt_in,
         created_at=u.created_at,
     )
+
+
+@router.get("/permissions")
+def get_role_permission_matrix(
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Return authoritative 4-role RBAC permission matrix and current user's effective permissions."""
+    role = normalize_role(current_user.role)
+    return {
+        "roles": list(SYSTEM_ROLES),
+        "matrix": PERMISSION_MATRIX,
+        "current_role": role,
+        "current_permissions": PERMISSION_MATRIX.get(role, {}),
+    }
 
 
 @router.get("/directory")
@@ -49,7 +64,7 @@ def list_active_directory(
             "full_name": u.full_name,
             "email": u.email,
             "organization": u.organization,
-            "role": u.role,
+            "role": normalize_role(u.role),
         }
         for u in users
     ]
@@ -85,7 +100,7 @@ def admin_create_user(
         full_name=payload.full_name.strip(),
         organization=payload.organization.strip(),
         badge_number=payload.badge_number.strip() if payload.badge_number else None,
-        role=payload.role,
+        role=normalize_role(payload.role),
         password_hash=pw_hash,
         is_active=True,
         is_verified=True,
@@ -124,12 +139,24 @@ def admin_update_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Administrators cannot deactivate or demote themselves.")
 
     if payload.role is not None:
-        target.role = payload.role
-        target.tokens_valid_after = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
+        target.role = normalize_role(payload.role)
+        target.tokens_valid_after = now
+        db.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == target.id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
     if payload.is_active is not None:
         target.is_active = payload.is_active
         if not payload.is_active:
-            target.tokens_valid_after = datetime.now(timezone.utc)
+            now = datetime.now(timezone.utc)
+            target.tokens_valid_after = now
+            db.execute(
+                update(RefreshToken)
+                .where(RefreshToken.user_id == target.id, RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
     if payload.is_verified is not None:
         target.is_verified = payload.is_verified
 

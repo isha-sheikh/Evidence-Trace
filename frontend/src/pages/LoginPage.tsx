@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Lock, ShieldEllipsis } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../lib/api";
@@ -9,7 +9,10 @@ import { ErrorAlert } from "../components/ui/Primitives";
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params] = useSearchParams();
+  const fromPath = (location.state as { from?: string } | null)?.from;
+  const safeRedirect = fromPath && fromPath.startsWith("/") && !fromPath.startsWith("//") ? fromPath : "/dashboard";
   const [email, setEmail] = useState(params.get("email") || "");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -28,7 +31,7 @@ export function LoginPage() {
     try {
       await login(email.trim(), password);
       trackEvent("user_login", "/login");
-      navigate("/dashboard");
+      navigate(safeRedirect, { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.detail);

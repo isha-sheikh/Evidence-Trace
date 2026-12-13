@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.core.permissions import RoleName
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -83,7 +85,7 @@ class AuthResponse(BaseModel):
 
 
 class AdminUserUpdateRequest(StrictModel):
-    role: Literal["Administrator", "Investigator", "Verifier"] | None = None
+    role: RoleName | None = None
     is_active: bool | None = None
     is_verified: bool | None = None
 
@@ -145,7 +147,7 @@ class CaseDocumentResponse(BaseModel):
 
 class CaseMemberAssignRequest(StrictModel):
     user_id: str = Field(min_length=36, max_length=36)
-    case_role: Literal["Investigator", "Co-Investigator", "Verifier"] = "Investigator"
+    case_role: Literal["Investigator", "Co-Investigator", "Verifier", "Police Officer", "Forensic Investigator", "Supervisor"] = "Investigator"
 
 
 class CaseResponse(BaseModel):
@@ -243,6 +245,8 @@ class LineageGraphResponse(BaseModel):
     root_evidence_id: str
     nodes: list[EvidenceResponse]
     edges: list[LineageEdgeResponse]
+    missing_parent_ids: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 # --- Custody Schemas ---
@@ -394,5 +398,33 @@ class AdminUserCreateRequest(StrictModel):
     full_name: str = Field(min_length=2, max_length=150)
     organization: str = Field(default="Digital Forensics Unit", min_length=2, max_length=150)
     badge_number: str | None = Field(default=None, max_length=64)
-    role: Literal["Administrator", "Investigator", "Verifier"] = "Investigator"
+    role: RoleName = "Forensic Investigator"
     password: str = Field(min_length=10, max_length=128)
+
+
+class TamperSimulationRequest(StrictModel):
+    mutation_mode: Literal["append_marker", "flip_byte"] = "append_marker"
+    notes: str = Field(default="", max_length=500)
+
+
+class TamperSimulationResponse(BaseModel):
+    simulation_id: str
+    is_simulation: bool = True
+    label: str
+    evidence_id: str
+    evidence_code: str
+    evidence_title: str
+    mutation_mode: str
+    registered_sha256: str
+    pre_check_original_sha256: str
+    simulated_modified_sha256: str
+    post_check_original_sha256: str
+    original_unchanged: bool
+    mismatch_detected: bool
+    integrity_verdict: str
+    blockchain_tx_id: str | None = None
+    blockchain_mode: str = "simulation"
+    notification_created: bool = False
+    performed_by_id: str
+    performed_by_name: str | None = None
+    created_at: datetime

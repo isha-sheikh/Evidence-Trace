@@ -5,13 +5,22 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_authorized_case, get_authorized_evidence, get_current_user, require_roles
 from app.core.config import get_settings
+from app.core.permissions import (
+    CAN_CREATE_APPROVAL_REQUEST,
+    CAN_READ_ALL_CASES,
+    CAN_REVIEW_APPROVALS,
+    ROLE_ADMIN,
+    normalize_role,
+)
 from app.db.models import (
     ApprovalRequest,
+    CaseNote,
+    CustodyEvent,
     EvidenceItem,
     ForensicCase,
     Notification,
@@ -114,7 +123,7 @@ def list_approvals(
     db: Session = Depends(get_db),
 ) -> list[ApprovalResponse]:
     stmt = select(ApprovalRequest)
-    if current_user.role not in ("Administrator", "Verifier"):
+    if normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         stmt = stmt.where(ApprovalRequest.requested_by_id == current_user.id)
     rows = db.execute(stmt.order_by(ApprovalRequest.created_at.desc()).limit(100)).scalars().all()
     return [_approval_to_response(db, a) for a in rows]
@@ -124,7 +133,7 @@ def list_approvals(
 def create_approval_request(
     payload: ApprovalCreateRequest,
     request: Request,
-    current_user: User = Depends(require_roles("Administrator", "Investigator")),
+    current_user: User = Depends(require_roles(*CAN_CREATE_APPROVAL_REQUEST)),
     db: Session = Depends(get_db),
 ) -> ApprovalResponse:
     if payload.entity_type == "case":
@@ -144,7 +153,7 @@ def create_approval_request(
     db.flush()
 
     admins = db.execute(
-        select(User).where(User.role == "Administrator", User.is_active.is_(True), User.is_deleted.is_(False))
+        select(User).where(User.role == ROLE_ADMIN, User.is_active.is_(True), User.is_deleted.is_(False))
     ).scalars().all()
     for adm in admins:
         if adm.id != current_user.id:
@@ -176,7 +185,7 @@ def decide_approval_request(
     approval_id: str,
     payload: ApprovalDecisionRequest,
     request: Request,
-    reviewer: User = Depends(require_roles("Administrator", "Verifier")),
+    reviewer: User = Depends(require_roles(*CAN_REVIEW_APPROVALS)),
     db: Session = Depends(get_db),
 ) -> ApprovalResponse:
     req = db.execute(select(ApprovalRequest).where(ApprovalRequest.id == approval_id)).scalar_one_or_none()
@@ -184,7 +193,7 @@ def decide_approval_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Approval request not found.")
     if req.status != "PENDING":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Approval request is already finalized.")
-    if req.request_type in ("LEGAL_HOLD_RELEASE", "EVIDENCE_DISPOSITION") and reviewer.role != "Administrator":
+    if req.request_type in ("LEGAL_HOLD_RELEASE", "EVIDENCE_DISPOSITION") and normalize_role(reviewer.role) != ROLE_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only an Administrator may approve legal hold releases or evidence disposition.",
@@ -196,6 +205,7 @@ def decide_approval_request(
     req.review_note = payload.review_note.strip()
     req.reviewed_at = now
 
+    closure_tx_id: str | None = None
     if payload.decision == "APPROVED":
         if req.entity_type == "evidence":
             ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == req.entity_id)).scalar_one_or_none()
@@ -223,10 +233,38 @@ def decide_approval_request(
         elif req.entity_type == "case" and req.request_type == "CASE_CLOSURE":
             c = db.execute(select(ForensicCase).where(ForensicCase.id == req.entity_id)).scalar_one_or_none()
             if c is not None and c.status != "CLOSED":
+                pending_custody = db.execute(
+                    select(func.count(CustodyEvent.id))
+                    .join(EvidenceItem, EvidenceItem.id == CustodyEvent.evidence_id)
+                    .where(EvidenceItem.case_id == c.id, CustodyEvent.status == "PENDING")
+                ).scalar_one()
+                if pending_custody > 0:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Resolve all pending custody transfers in this case before closing it.",
+                    )
+                tx = BlockchainService().record_transaction(
+                    db,
+                    event_type="CASE_CLOSED",
+                    entity_type="case",
+                    entity_id=c.id,
+                    actor_id=reviewer.id,
+                    payload={"case_id": c.id, "case_number": c.case_number, "closed_reason": req.reason},
+                )
+                closure_tx_id = tx.tx_id
                 c.status = "CLOSED"
                 c.closed_reason = req.reason
                 c.closed_at = now
                 c.closed_by_id = reviewer.id
+                c.updated_at = now
+                db.add(
+                    CaseNote(
+                        case_id=c.id,
+                        author_id=reviewer.id,
+                        note_type="CLOSURE",
+                        content=f"Case closed via approval workflow: {req.reason}",
+                    )
+                )
 
     create_notification(
         db,
@@ -245,6 +283,7 @@ def decide_approval_request(
         entity_id=req.entity_id,
         request=request,
         details={"request_type": req.request_type, "decision": payload.decision},
+        blockchain_tx_id=closure_tx_id,
     )
     db.commit()
     db.refresh(req)

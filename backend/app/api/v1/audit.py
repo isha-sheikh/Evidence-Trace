@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import io
+import uuid
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -11,11 +13,22 @@ from fastapi.responses import Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user
-from app.db.models import AccessAuditLog, EvidenceItem, SecurityAuditLog, User
+from app.api.deps import authorized_evidence_ids_stmt, get_authorized_case, get_authorized_evidence, get_current_user
+from app.core.permissions import CAN_READ_ALL_CASES, normalize_role
+from app.db.models import (
+    AccessAuditLog,
+    CaseMember,
+    CustodyEvent,
+    EvidenceItem,
+    EvidenceLineage,
+    ForensicCase,
+    SecurityAuditLog,
+    User,
+)
 from app.db.session import get_db
 from app.schemas.schemas import AccessAuditResponse, SecurityAuditResponse
 from app.services.audit_service import record_access_audit, record_security_audit
+from app.services.pdf_report import DISCLAIMER_TEXT, ForensicPdfBuilder, PdfSection
 
 router = APIRouter(prefix="/audit", tags=["Access Audit"])
 
@@ -49,7 +62,7 @@ def _filtered_audit_rows(
     if evidence_id:
         _ = get_authorized_evidence(db, evidence_id, current_user, require_modify=False)
         stmt = stmt.where(AccessAuditLog.evidence_id == evidence_id)
-    elif current_user.role not in ("Administrator", "Verifier"):
+    elif normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         auth_ev_ids = authorized_evidence_ids_stmt(current_user)
         stmt = stmt.where(or_(AccessAuditLog.user_id == current_user.id, AccessAuditLog.evidence_id.in_(auth_ev_ids)))
 
@@ -134,11 +147,19 @@ def list_security_audit_logs(
     db: Session = Depends(get_db),
 ) -> list[SecurityAuditResponse]:
     stmt = select(SecurityAuditLog)
-    if current_user.role not in ("Administrator", "Verifier"):
+    if normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         auth_ev_ids = authorized_evidence_ids_stmt(current_user)
+        member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
+        auth_case_ids = select(ForensicCase.id).where(
+            or_(ForensicCase.owner_id == current_user.id, ForensicCase.id.in_(member_case_ids))
+        )
+        auth_custody_ids = select(CustodyEvent.id).where(CustodyEvent.evidence_id.in_(auth_ev_ids))
         stmt = stmt.where(
             or_(
                 SecurityAuditLog.user_id == current_user.id,
+                (SecurityAuditLog.entity_type == "case") & SecurityAuditLog.entity_id.in_(auth_case_ids),
+                (SecurityAuditLog.entity_type == "evidence") & SecurityAuditLog.entity_id.in_(auth_ev_ids),
+                (SecurityAuditLog.entity_type == "custody") & SecurityAuditLog.entity_id.in_(auth_custody_ids),
                 SecurityAuditLog.entity_id.in_(auth_ev_ids),
             )
         )
@@ -218,6 +239,244 @@ def export_security_audit_logs(
         content=buf.getvalue(),
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="evidencetrace-security-audit.csv"'},
+    )
+
+
+@router.get("/certificate")
+def download_forensic_audit_certificate(
+    request: Request,
+    case_id: str | None = Query(default=None),
+    evidence_id: str | None = Query(default=None),
+    action: Literal["VIEW", "DOWNLOAD", "DERIVE", "TRANSFER", "EXPORT"] | None = Query(default=None),
+    outcome: Literal["SUCCESS", "FAILURE", "DENIED"] | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Generate a downloadable & printable PDF Forensic Audit Certificate with mandatory evidentiary disclaimer."""
+    scoped_cases: list[ForensicCase] = []
+    scoped_evidence: list[EvidenceItem] = []
+
+    if case_id:
+        case_row = get_authorized_case(db, case_id, current_user, require_write=False)
+        scoped_cases = [case_row]
+        scoped_evidence = (
+            db.execute(
+                select(EvidenceItem)
+                .where(EvidenceItem.case_id == case_row.id)
+                .order_by(EvidenceItem.generation.asc(), EvidenceItem.created_at.asc())
+            )
+            .scalars()
+            .all()
+        )
+    if evidence_id:
+        ev_row = get_authorized_evidence(db, evidence_id, current_user, require_modify=False)
+        if not scoped_cases:
+            c_row = db.execute(select(ForensicCase).where(ForensicCase.id == ev_row.case_id)).scalar_one_or_none()
+            if c_row:
+                scoped_cases = [c_row]
+        if not scoped_evidence:
+            root_id = ev_row.root_evidence_id or ev_row.id
+            scoped_evidence = (
+                db.execute(
+                    select(EvidenceItem)
+                    .where(
+                        or_(
+                            EvidenceItem.root_evidence_id == root_id,
+                            EvidenceItem.id == root_id,
+                            EvidenceItem.id == ev_row.id,
+                        )
+                    )
+                    .order_by(EvidenceItem.generation.asc(), EvidenceItem.created_at.asc())
+                )
+                .scalars()
+                .all()
+            )
+    if not case_id and not evidence_id:
+        if normalize_role(current_user.role) in CAN_READ_ALL_CASES:
+            scoped_cases = db.execute(select(ForensicCase).order_by(ForensicCase.created_at.desc()).limit(25)).scalars().all()
+            scoped_evidence = db.execute(select(EvidenceItem).order_by(EvidenceItem.created_at.desc()).limit(50)).scalars().all()
+        else:
+            member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
+            scoped_cases = (
+                db.execute(
+                    select(ForensicCase)
+                    .where(or_(ForensicCase.owner_id == current_user.id, ForensicCase.id.in_(member_case_ids)))
+                    .order_by(ForensicCase.created_at.desc())
+                    .limit(25)
+                )
+                .scalars()
+                .all()
+            )
+            auth_ev_ids = authorized_evidence_ids_stmt(current_user)
+            scoped_evidence = (
+                db.execute(
+                    select(EvidenceItem)
+                    .where(EvidenceItem.id.in_(auth_ev_ids))
+                    .order_by(EvidenceItem.created_at.desc())
+                    .limit(50)
+                )
+                .scalars()
+                .all()
+            )
+
+    report_id = f"CERT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
+    if evidence_id:
+        record_access_audit(
+            db,
+            evidence_id=evidence_id,
+            user_id=current_user.id,
+            action="EXPORT",
+            request=request,
+            metadata={"scope": "pdf_forensic_audit_certificate", "report_id": report_id},
+        )
+    record_security_audit(
+        db,
+        event_type="AUDIT_CERTIFICATE_EXPORT",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="case" if case_id else ("evidence" if evidence_id else "audit"),
+        entity_id=case_id or evidence_id,
+        request=request,
+        details={"report_id": report_id, "format": "pdf"},
+    )
+    db.commit()
+
+    ev_ids = [e.id for e in scoped_evidence]
+    access_rows = _filtered_audit_rows(db, current_user, evidence_id, action)
+    if case_id and not evidence_id and ev_ids:
+        access_rows = [r for r in access_rows if r.evidence_id in set(ev_ids)]
+
+    security_rows = list_security_audit_logs(event_type=None, outcome=outcome, current_user=current_user, db=db)
+    if case_id:
+        allowed_entities = {case_id, *ev_ids}
+        security_rows = [s for s in security_rows if s.entity_id in allowed_entities]
+    elif evidence_id:
+        allowed_entities = set(ev_ids)
+        security_rows = [s for s in security_rows if s.entity_id in allowed_entities]
+
+    edges = (
+        db.execute(
+            select(EvidenceLineage)
+            .where(or_(EvidenceLineage.child_evidence_id.in_(ev_ids), EvidenceLineage.parent_evidence_id.in_(ev_ids)))
+            .order_by(EvidenceLineage.created_at.asc())
+        )
+        .scalars()
+        .all()
+        if ev_ids
+        else []
+    )
+    custody_rows = (
+        db.execute(
+            select(CustodyEvent)
+            .where(CustodyEvent.evidence_id.in_(ev_ids))
+            .order_by(CustodyEvent.created_at.asc())
+        )
+        .scalars()
+        .all()
+        if ev_ids
+        else []
+    )
+
+    user_cache: dict[str, User] = {}
+
+    def _u_label(uid: str | None) -> str:
+        if not uid:
+            return "System"
+        if uid not in user_cache:
+            row = db.execute(select(User).where(User.id == uid)).scalar_one_or_none()
+            if row:
+                user_cache[uid] = row
+        u = user_cache.get(uid)
+        return f"{u.full_name} ({u.email})" if u else uid
+
+    ev_map = {e.id: e for e in scoped_evidence}
+    generated_at = datetime.now(timezone.utc).isoformat()
+    scope_desc = (
+        f"Case {scoped_cases[0].case_number}"
+        if case_id and scoped_cases
+        else (f"Evidence {ev_map[evidence_id].evidence_code}" if evidence_id and evidence_id in ev_map else "Authorized Workspace Scope")
+    )
+
+    builder = ForensicPdfBuilder(
+        report_id=report_id,
+        title="FORENSIC AUDIT CERTIFICATE",
+        subtitle=f"Scope: {scope_desc}",
+        generated_at=generated_at,
+        generated_by=f"{current_user.full_name} ({current_user.email}) [{normalize_role(current_user.role)}]",
+    )
+
+    case_items = [
+        [
+            f"{c.case_number} - {c.title} | Status: {c.status} | Priority: {c.priority}",
+            f"Incident: {c.incident_type} ({c.incident_location or 'Unspecified'}) | Owner: {_u_label(c.owner_id)}",
+            f"Created: {c.created_at.isoformat()}" + (f" | Closed: {c.closed_reason}" if c.closed_reason else ""),
+        ]
+        for c in scoped_cases[:15]
+    ]
+    builder.add_section(PdfSection(heading=f"1. Case Context ({len(scoped_cases)} Case(s))", items=case_items))
+
+    ev_items = [
+        [
+            f"{e.evidence_code} (Gen {e.generation}) - {e.title} [{e.evidence_type}]",
+            f"SHA-256: {e.sha256_hash}",
+            f"File: {e.original_filename} | Custody: {e.custody_status} | Location: {e.storage_location}",
+            f"Registered: {e.created_at.isoformat()} | TX: {e.blockchain_tx_id or 'N/A'} ({e.blockchain_mode})",
+        ]
+        for e in scoped_evidence[:35]
+    ]
+    builder.add_section(PdfSection(heading=f"2. Evidence Artifacts & Baseline Hashes ({len(scoped_evidence)})", items=ev_items))
+
+    prov_items = [
+        [
+            f"{ev_map[ed.parent_evidence_id].evidence_code if ed.parent_evidence_id in ev_map else ed.parent_evidence_id} -> "
+            f"{ev_map[ed.child_evidence_id].evidence_code if ed.child_evidence_id in ev_map else ed.child_evidence_id} | "
+            f"Op: {ed.operation} | Tool: {ed.tool_name} v{ed.tool_version}",
+            f"Parent Hash: {ed.parent_hash}",
+            f"Child Hash:  {ed.child_hash}",
+            f"Analyst: {_u_label(ed.performed_by_id)} | Time: {ed.created_at.isoformat()} | TX: {ed.blockchain_tx_id or 'N/A'}",
+        ]
+        for ed in edges[:40]
+    ]
+    builder.add_section(PdfSection(heading=f"3. Provenance & Derivative Lineage ({len(edges)})", items=prov_items))
+
+    cust_items = [
+        [
+            f"{ev_map[cu.evidence_id].evidence_code if cu.evidence_id in ev_map else cu.evidence_id} | {cu.status} | Location: {cu.location}",
+            f"Transfer: {_u_label(cu.sender_id)} -> {_u_label(cu.receiver_id)} | Purpose: {cu.purpose}",
+            f"Time: {cu.created_at.isoformat()} | TX: {cu.blockchain_tx_id or 'N/A'} ({cu.blockchain_mode})",
+        ]
+        for cu in custody_rows[:40]
+    ]
+    builder.add_section(PdfSection(heading=f"4. Chain of Custody Records ({len(custody_rows)})", items=cust_items))
+
+    acc_items = [
+        [
+            f"[{a.action}] {ev_map[a.evidence_id].evidence_code if a.evidence_id in ev_map else a.evidence_id} | Actor: {_u_label(a.user_id)}",
+            f"Time: {a.created_at.isoformat()} | IP: {a.ip_address or 'N/A'} | TX: {a.blockchain_tx_id or 'N/A'} ({a.blockchain_mode})",
+        ]
+        for a in access_rows[:60]
+    ]
+    builder.add_section(PdfSection(heading=f"5. Access Audit Trail ({len(access_rows)} Events)", items=acc_items))
+
+    sec_items = [
+        [
+            f"[{s.outcome}] {s.event_type} | Actor: {s.actor_email} | Entity: {s.entity_type}:{s.entity_id or '-'}",
+            f"Time: {s.created_at.isoformat()} | IP: {s.ip_address or 'N/A'} | TX: {s.blockchain_tx_id or 'N/A'}",
+        ]
+        for s in security_rows[:60]
+    ]
+    builder.add_section(PdfSection(heading=f"6. System & Security Audit Events ({len(security_rows)} Events)", items=sec_items))
+
+    builder.add_disclaimer_box(DISCLAIMER_TEXT)
+    pdf_bytes = builder.build_bytes()
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="evidencetrace-audit-certificate-{report_id}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "X-Report-Id": report_id,
+        },
     )
 
 

@@ -1,4 +1,8 @@
-export type UserRole = "Administrator" | "Investigator" | "Verifier";
+export type UserRole =
+  | "Police Officer"
+  | "Forensic Investigator"
+  | "Senior Investigator / Supervisor"
+  | "Administrator";
 
 export interface User {
   id: string;
@@ -140,6 +144,31 @@ export interface LineageGraph {
   root_evidence_id: string;
   nodes: EvidenceItem[];
   edges: LineageEdge[];
+  missing_parent_ids?: string[];
+  warnings?: string[];
+}
+
+export interface TamperSimulationResult {
+  simulation_id: string;
+  is_simulation: boolean;
+  label: string;
+  evidence_id: string;
+  evidence_code: string;
+  evidence_title: string;
+  mutation_mode: "append_marker" | "flip_byte";
+  registered_sha256: string;
+  pre_check_original_sha256: string;
+  simulated_modified_sha256: string;
+  post_check_original_sha256: string;
+  original_unchanged: boolean;
+  mismatch_detected: boolean;
+  integrity_verdict: string;
+  blockchain_tx_id: string | null;
+  blockchain_mode: "fabric" | "simulation";
+  notification_created: boolean;
+  performed_by_id: string;
+  performed_by_name: string | null;
+  created_at: string;
 }
 
 export interface CustodyEvent {
@@ -240,6 +269,13 @@ export interface BlockchainStatus {
   simulation_transactions: number;
   chain_intact: boolean;
   broken_blocks: number[];
+}
+
+export interface RolePermissionMatrix {
+  roles: UserRole[];
+  matrix: Record<UserRole, Record<string, boolean>>;
+  current_role: UserRole;
+  current_permissions: Record<string, boolean>;
 }
 
 export interface AppNotification {

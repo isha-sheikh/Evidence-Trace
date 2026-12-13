@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { normalizeRole } from "../../lib/roles";
 import { Badge } from "../ui/Primitives";
 
 interface NavItem {
@@ -32,7 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
   { label: "Cases", to: "/cases", icon: FolderKanban },
   { label: "Evidence Vault", to: "/evidence", icon: Database },
-  { label: "Register Evidence", to: "/evidence/register", icon: FilePlus2, roles: ["Administrator", "Investigator"] },
+  { label: "Register Evidence", to: "/evidence/register", icon: FilePlus2, roles: ["Administrator", "Forensic Investigator", "Police Officer"] },
   { label: "Evidence Lineage", to: "/lineage", icon: GitBranch },
   { label: "Chain of Custody", to: "/custody", icon: History },
   { label: "Access Audit", to: "/audit", icon: Activity },
@@ -60,7 +61,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const visibleItems = NAV_ITEMS.filter(
-    (item) => !item.roles || (user && item.roles.includes(user.role))
+    (item) => !item.roles || (user && item.roles.includes(normalizeRole(user.role)))
   );
 
   const handleLogout = async () => {
@@ -129,8 +130,18 @@ export function AppShell({
             <div className="truncate text-sm font-semibold text-slate-100">{user.full_name}</div>
             <div className="truncate text-xs text-slate-400">{user.email}</div>
             <div className="mt-2 flex items-center justify-between">
-              <Badge variant={user.role === "Administrator" ? "teal" : user.role === "Verifier" ? "amber" : "cyan"}>
-                {user.role}
+              <Badge
+                variant={
+                  normalizeRole(user.role) === "Administrator"
+                    ? "teal"
+                    : normalizeRole(user.role) === "Senior Investigator / Supervisor"
+                      ? "amber"
+                      : normalizeRole(user.role) === "Police Officer"
+                        ? "emerald"
+                        : "cyan"
+                }
+              >
+                {normalizeRole(user.role)}
               </Badge>
               {user.badge_number && <span className="font-mono text-[11px] text-slate-400">{user.badge_number}</span>}
             </div>

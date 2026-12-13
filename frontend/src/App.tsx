@@ -26,6 +26,7 @@ import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TermsPage } from "./pages/TermsPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
+import { normalizeRole } from "./lib/roles";
 import type { UserRole } from "./types";
 
 function RouteTracker() {
@@ -44,6 +45,7 @@ function ProtectedRoute({
   roles?: UserRole[];
 }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) {
     return (
       <div className="min-h-screen bg-[#050a14] flex items-center justify-center">
@@ -51,8 +53,8 @@ function ProtectedRoute({
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" replace />;
-  if (roles && !roles.includes(user.role)) return <Navigate to="/dashboard" replace />;
+  if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
+  if (roles && !roles.includes(normalizeRole(user.role))) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
 
@@ -78,7 +80,7 @@ export function App() {
             <Route
               path="/evidence/register"
               element={
-                <ProtectedRoute roles={["Administrator", "Investigator"]}>
+                <ProtectedRoute roles={["Administrator", "Forensic Investigator", "Police Officer"]}>
                   <EvidenceRegisterPage />
                 </ProtectedRoute>
               }

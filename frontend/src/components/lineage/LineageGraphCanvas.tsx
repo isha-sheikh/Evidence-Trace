@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
 import type { EvidenceItem, LineageEdge } from "../../types";
 import { truncateHash } from "../../lib/format";
@@ -7,10 +7,11 @@ interface Props {
   nodes: EvidenceItem[];
   edges: LineageEdge[];
   selectedId: string | null;
+  missingParentIds?: string[];
   onSelectNode: (node: EvidenceItem) => void;
 }
 
-export function LineageGraphCanvas({ nodes, edges, selectedId, onSelectNode }: Props) {
+export function LineageGraphCanvas({ nodes, edges, selectedId, missingParentIds = [], onSelectNode }: Props) {
   const [zoom, setZoom] = useState(1);
 
   const layout = useMemo(() => {
@@ -144,6 +145,11 @@ export function LineageGraphCanvas({ nodes, edges, selectedId, onSelectNode }: P
             if (!pos) return null;
             const isSelected = selectedId === node.id;
             const isRoot = node.generation === 0;
+            const hasMissingParent = Boolean(
+              node.parent_evidence_id &&
+                (missingParentIds.includes(node.parent_evidence_id) ||
+                  !layout.positions.has(node.parent_evidence_id))
+            );
             return (
               <g
                 key={node.id}
@@ -156,11 +162,12 @@ export function LineageGraphCanvas({ nodes, edges, selectedId, onSelectNode }: P
                   height={layout.nodeHeight}
                   rx={10}
                   fill={isSelected ? "#0f253d" : "#0b1424"}
-                  stroke={isSelected ? "#22d3ee" : isRoot ? "#14b8a6" : "#1e3a5f"}
-                  strokeWidth={isSelected ? 2 : 1.25}
+                  stroke={hasMissingParent ? "#f59e0b" : isSelected ? "#22d3ee" : isRoot ? "#14b8a6" : "#1e3a5f"}
+                  strokeDasharray={hasMissingParent ? "5 3" : undefined}
+                  strokeWidth={isSelected || hasMissingParent ? 2 : 1.25}
                 />
-                <text x={12} y={22} fill={isRoot ? "#5eead4" : "#38bdf8"} fontSize="11" fontWeight="600" fontFamily="Fira Code, monospace">
-                  {node.evidence_code} • G{node.generation}
+                <text x={12} y={22} fill={hasMissingParent ? "#fbbf24" : isRoot ? "#5eead4" : "#38bdf8"} fontSize="11" fontWeight="600" fontFamily="Fira Code, monospace">
+                  {node.evidence_code} • G{node.generation}{hasMissingParent ? " • ORPHAN" : ""}
                 </text>
                 <text x={12} y={42} fill="#f1f5f9" fontSize="12" fontWeight="600">
                   {node.title.length > 26 ? `${node.title.slice(0, 25)}…` : node.title}

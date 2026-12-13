@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_token_claims, get_current_user
 from app.core.config import get_settings
 from app.core.logging import logger
+from app.core.permissions import ROLE_FORENSIC_INVESTIGATOR, normalize_role
 from app.core.rate_limit import (
     get_client_ip,
     limit_auth,
@@ -32,6 +34,7 @@ from app.db.models import (
     AuthToken,
     CustodyEvent,
     EvidenceItem,
+    RefreshToken,
     RevokedToken,
     User,
 )
@@ -54,6 +57,54 @@ from app.services.email_service import EmailDeliveryError, EmailService
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
+REFRESH_COOKIE_NAME = "evidencetrace_refresh"
+
+
+def _issue_refresh_cookie(
+    db: Session,
+    response: Response,
+    *,
+    user: User,
+    request: Request,
+    family_id: str | None = None,
+) -> RefreshToken:
+    settings = get_settings()
+    raw_refresh, token_hash = generate_one_time_token()
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    rt = RefreshToken(
+        id=str(uuid.uuid4()),
+        user_id=user.id,
+        family_id=family_id or str(uuid.uuid4()),
+        token_hash=token_hash,
+        expires_at=expires_at,
+        ip_address=get_client_ip(request),
+        user_agent=(request.headers.get("user-agent") or "")[:500],
+    )
+    db.add(rt)
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_refresh,
+        httponly=True,
+        secure=settings.APP_ENV == "production",
+        samesite="lax",
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path="/api/v1/auth",
+    )
+    return rt
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/v1/auth")
+
+
+def _revoke_user_refresh_tokens(db: Session, user_id: str, now: datetime) -> None:
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
 
 def _to_user_response(user: User) -> UserResponse:
     return UserResponse(
@@ -62,7 +113,7 @@ def _to_user_response(user: User) -> UserResponse:
         full_name=user.full_name,
         organization=user.organization,
         badge_number=user.badge_number,
-        role=user.role,
+        role=normalize_role(user.role),
         is_active=user.is_active,
         is_verified=user.is_verified,
         onboarding_completed=user.onboarding_completed,
@@ -83,13 +134,13 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
-    # Least privilege: self-registration always assigns 'Investigator' (never Administrator)
+    # Least privilege: self-registration always assigns 'Forensic Investigator' (never Administrator or Supervisor)
     user = User(
         email=normalized_email,
         full_name=payload.full_name.strip(),
         organization=payload.organization.strip(),
         badge_number=payload.badge_number.strip() if payload.badge_number else None,
-        role="Investigator",
+        role=ROLE_FORENSIC_INVESTIGATOR,
         password_hash=pw_hash,
         is_active=True,
         is_verified=False,
@@ -303,7 +354,7 @@ def get_dev_outbox(
 
 
 @router.post("/login", response_model=AuthResponse, dependencies=[Depends(limit_auth)])
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> AuthResponse:
     normalized_email = payload.email.strip().lower()
     user = db.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
 
@@ -388,8 +439,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email address is not verified yet.")
 
+    user.role = normalize_role(user.role)
     user.failed_login_attempts = 0
     user.locked_until = None
+    _issue_refresh_cookie(db, response, user=user, request=request)
     record_security_audit(
         db,
         event_type="LOGIN",
@@ -414,9 +467,94 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     )
 
 
+@router.post("/refresh", response_model=AuthResponse)
+def refresh_session(request: Request, response: Response, db: Session = Depends(get_db)) -> AuthResponse:
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw_refresh:
+        _clear_refresh_cookie(response)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh session missing.")
+
+    token_hash = hash_one_time_token(raw_refresh.strip())
+    rt = db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash)).scalar_one_or_none()
+    if rt is None:
+        _clear_refresh_cookie(response)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh session.")
+
+    now = datetime.now(timezone.utc)
+    user = db.execute(select(User).where(User.id == rt.user_id, User.is_deleted.is_(False))).scalar_one_or_none()
+
+    # Reuse detection: revoked or already rotated refresh token invalidates the whole token family
+    if rt.revoked_at is not None or rt.replaced_by_id is not None:
+        db.execute(
+            update(RefreshToken)
+            .where(RefreshToken.family_id == rt.family_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        if user is not None:
+            user.tokens_valid_after = now
+        record_security_audit(
+            db,
+            event_type="REFRESH_TOKEN_REUSE",
+            actor_email=user.email if user else "unknown",
+            user_id=rt.user_id,
+            entity_type="auth",
+            entity_id=rt.family_id,
+            outcome="DENIED",
+            request=request,
+            details={"reason": "revoked_or_rotated_refresh_token_reused"},
+        )
+        db.commit()
+        _clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token reuse detected. Please sign in again.",
+        )
+
+    exp = rt.expires_at if rt.expires_at.tzinfo else rt.expires_at.replace(tzinfo=timezone.utc)
+    if exp <= now:
+        rt.revoked_at = now
+        db.commit()
+        _clear_refresh_cookie(response)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh session expired.")
+
+    if user is None or not user.is_active or not user.is_verified:
+        rt.revoked_at = now
+        db.commit()
+        _clear_refresh_cookie(response)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or unavailable.")
+
+    user.role = normalize_role(user.role)
+    new_rt = _issue_refresh_cookie(db, response, user=user, request=request, family_id=rt.family_id)
+    rt.revoked_at = now
+    rt.replaced_by_id = new_rt.id
+    record_security_audit(
+        db,
+        event_type="SESSION_REFRESH",
+        actor_email=user.email,
+        user_id=user.id,
+        entity_type="auth",
+        entity_id=user.id,
+        outcome="SUCCESS",
+        request=request,
+        details={"family_id": rt.family_id},
+    )
+    db.commit()
+
+    settings = get_settings()
+    access_token, _jti, _exp = create_access_token(
+        user.id, user.role, user.email, not_before_or_at=user.tokens_valid_after
+    )
+    return AuthResponse(
+        access_token=access_token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user=_to_user_response(user),
+    )
+
+
 @router.post("/logout")
 def logout(
     request: Request,
+    response: Response,
     claims: dict = Depends(get_current_token_claims),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -426,6 +564,21 @@ def logout(
     existing = db.execute(select(RevokedToken).where(RevokedToken.jti == jti)).scalar_one_or_none()
     if existing is None:
         db.add(RevokedToken(jti=jti, user_id=current_user.id, expires_at=exp))
+
+    now = datetime.now(timezone.utc)
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    if raw_refresh:
+        token_hash = hash_one_time_token(raw_refresh.strip())
+        rt = db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash)).scalar_one_or_none()
+        if rt is not None:
+            db.execute(
+                update(RefreshToken)
+                .where(RefreshToken.family_id == rt.family_id, RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
+    _revoke_user_refresh_tokens(db, current_user.id, now)
+
+    _clear_refresh_cookie(response)
     record_security_audit(
         db,
         event_type="LOGOUT",
@@ -504,11 +657,12 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
-    # Invalidate all previously issued JWTs upon password reset
+    # Invalidate all previously issued JWTs and refresh tokens upon password reset
     user.tokens_valid_after = now
     user.failed_login_attempts = 0
     user.locked_until = None
     record.used_at = now
+    _revoke_user_refresh_tokens(db, user.id, now)
     db.commit()
     return {"message": "Password updated successfully. Please sign in with your new password."}
 
@@ -544,6 +698,7 @@ def update_profile(
 def change_password(
     payload: ChangePasswordRequest,
     request: Request,
+    response: Response,
     claims: dict = Depends(get_current_token_claims),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -556,6 +711,8 @@ def change_password(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     now = datetime.now(timezone.utc)
     current_user.tokens_valid_after = now
+    _revoke_user_refresh_tokens(db, current_user.id, now)
+    _issue_refresh_cookie(db, response, user=current_user, request=request)
     jti = claims.get("jti")
     exp_ts = claims.get("exp")
     if jti and exp_ts is not None:
@@ -593,6 +750,7 @@ def change_password(
 @router.post("/delete-account")
 def delete_account(
     payload: DeleteAccountRequest,
+    response: Response,
     claims: dict = Depends(get_current_token_claims),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -639,6 +797,8 @@ def delete_account(
     current_user.badge_number = None
     current_user.password_hash = "!REDACTED_ACCOUNT_DELETED!"
 
+    _revoke_user_refresh_tokens(db, current_user.id, now)
+    _clear_refresh_cookie(response)
     db.add(
         RevokedToken(
             jti=claims["jti"],

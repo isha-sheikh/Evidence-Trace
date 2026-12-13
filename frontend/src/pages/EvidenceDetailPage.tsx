@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Download, Edit3, FileOutput, GitBranch, ShieldCheck } from "lucide-react";
+import { Archive, Download, Edit3, FileOutput, FileText, GitBranch, Lock, RefreshCw, ShieldCheck, Unlock } from "lucide-react";
+import { EvidenceLabelCard } from "../components/evidence/EvidenceLabelCard";
 import { AppShell } from "../components/layout/AppShell";
 import {
   Badge,
@@ -14,12 +15,15 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
 import { formatBytes, formatDateTime } from "../lib/format";
-import type { AccessAuditLog, CustodyEvent, EvidenceItem, VerificationResult } from "../types";
+import { canDeriveEvidence, canEditEvidenceMeta, canPlaceLegalHold, isAdmin } from "../lib/roles";
+import type { AccessAuditLog, CustodyEvent, EvidenceItem, EvidenceLabel, LineageGraph, VerificationResult } from "../types";
 
 export function EvidenceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const [evidence, setEvidence] = useState<EvidenceItem | null>(null);
+  const [labelData, setLabelData] = useState<EvidenceLabel | null>(null);
+  const [lineageGraph, setLineageGraph] = useState<LineageGraph | null>(null);
   const [custody, setCustody] = useState<CustodyEvent[]>([]);
   const [audits, setAudits] = useState<AccessAuditLog[]>([]);
   const [verifications, setVerifications] = useState<VerificationResult[]>([]);
@@ -27,12 +31,15 @@ export function EvidenceDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Derivative registration form
+  // Derivative / Revision form
   const [showDerive, setShowDerive] = useState(false);
+  const [showRevise, setShowRevise] = useState(false);
   const [derivTitle, setDerivTitle] = useState("");
   const [derivType, setDerivType] = useState("document");
   const [derivOp, setDerivOp] = useState("");
   const [derivPurpose, setDerivPurpose] = useState("");
+  const [derivToolName, setDerivToolName] = useState("Forensic Workbench");
+  const [derivToolVersion, setDerivToolVersion] = useState("1.0");
   const [derivFile, setDerivFile] = useState<File | null>(null);
   const [deriving, setDeriving] = useState(false);
   const [createdChild, setCreatedChild] = useState<EvidenceItem | null>(null);
@@ -42,25 +49,38 @@ export function EvidenceDetailPage() {
   const [editTitle, setEditTitle] = useState("");
   const [editPurpose, setEditPurpose] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editLocation, setEditLocation] = useState("");
   const [savingMeta, setSavingMeta] = useState(false);
+
+  // Legal hold & disposition forms
+  const [holdReason, setHoldReason] = useState("");
+  const [retentionDate, setRetentionDate] = useState("");
+  const [dispositionStatus, setDispositionStatus] = useState<"ACTIVE" | "ARCHIVED" | "DISPOSED">("ARCHIVED");
+  const [dispositionNotes, setDispositionNotes] = useState("");
 
   const loadAll = useCallback(async (evidenceId: string) => {
     setLoading(true);
     setError(null);
     try {
-      const [ev, cust, aud, ver] = await Promise.all([
-        api.get<EvidenceItem>(`/evidence/${evidenceId}`),
+      // Load evidence first so the newly generated VIEW access audit appears immediately below
+      const ev = await api.get<EvidenceItem>(`/evidence/${evidenceId}`);
+      const [cust, aud, ver, lbl, lin] = await Promise.all([
         api.get<CustodyEvent[]>(`/custody?evidence_id=${evidenceId}`),
         api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidenceId}`),
         api.get<VerificationResult[]>(`/verify/history?evidence_id=${evidenceId}`),
+        api.get<EvidenceLabel>(`/evidence/${evidenceId}/label`),
+        api.get<LineageGraph>(`/evidence/${evidenceId}/lineage`).catch(() => null),
       ]);
       setEvidence(ev);
       setCustody(cust);
       setAudits(aud);
       setVerifications(ver);
+      setLabelData(lbl);
+      setLineageGraph(lin);
       setEditTitle(ev.title);
       setEditPurpose(ev.purpose);
       setEditDescription(ev.description || "");
+      setEditLocation(ev.storage_location || "Digital Vault");
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to load evidence details.");
     } finally {
@@ -71,6 +91,8 @@ export function EvidenceDetailPage() {
   useEffect(() => {
     if (!id) return;
     setCreatedChild(null);
+    setShowRevise(false);
+    setShowDerive(false);
     void loadAll(id);
   }, [id, loadAll]);
 
@@ -85,7 +107,7 @@ export function EvidenceDetailPage() {
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
-      setSuccess("Decrypted artifact downloaded and DOWNLOAD audit logged.");
+      setSuccess("Decrypted artifact downloaded without altering registered original; DOWNLOAD audit logged.");
       const aud = await api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidence.id}`);
       setAudits(aud);
     } catch (err) {
@@ -93,19 +115,29 @@ export function EvidenceDetailPage() {
     }
   };
 
-  const handleExport = async () => {
+  const handleExport = async (fmt: "pdf" | "json") => {
     if (!evidence) return;
     setError(null);
     try {
-      const bundle = await api.get<Record<string, unknown>>(`/evidence/${evidence.id}/export`);
-      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${evidence.evidence_code}-provenance-bundle.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setSuccess("Provenance bundle exported and EXPORT audit logged.");
+      if (fmt === "pdf") {
+        const { blob, filename } = await api.downloadBlob(`/evidence/${evidence.id}/export?fmt=pdf`);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+      } else {
+        const bundle = await api.get<Record<string, unknown>>(`/evidence/${evidence.id}/export?fmt=json`);
+        const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${evidence.evidence_code}-provenance-bundle.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+      setSuccess(`Provenance ${fmt.toUpperCase()} report exported and EXPORT audit logged.`);
       const aud = await api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidence.id}`);
       setAudits(aud);
     } catch (err) {
@@ -113,7 +145,26 @@ export function EvidenceDetailPage() {
     }
   };
 
-  const handleCreateDerivative = async (e: React.FormEvent) => {
+  const handleAuditCertificate = async () => {
+    if (!evidence) return;
+    setError(null);
+    try {
+      const { blob, filename } = await api.downloadBlob(`/audit/certificate?evidence_id=${evidence.id}`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      setSuccess(`PDF Forensic Audit Certificate downloaded for ${evidence.evidence_code}.`);
+      const aud = await api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidence.id}`);
+      setAudits(aud);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Failed to generate PDF audit certificate.");
+    }
+  };
+
+  const handleCreateDerivative = async (e: React.FormEvent, isRevision = false) => {
     e.preventDefault();
     if (!evidence || !derivFile) return;
     setError(null);
@@ -123,19 +174,31 @@ export function EvidenceDetailPage() {
       const fd = new FormData();
       fd.append("title", derivTitle.trim());
       fd.append("evidence_type", derivType);
-      fd.append("operation", derivOp.trim());
+      fd.append("operation", derivOp.trim() || (isRevision ? "Derivative Artifact Revision" : "Forensic Derivation"));
       fd.append("purpose", derivPurpose.trim());
+      fd.append("tool_name", derivToolName.trim() || "Forensic Workbench");
+      fd.append("tool_version", derivToolVersion.trim() || "1.0");
       fd.append("file", derivFile);
-      const child = await api.post<EvidenceItem>(`/evidence/${evidence.id}/derivatives`, fd);
+      const endpoint = isRevision ? `/evidence/${evidence.id}/revise` : `/evidence/${evidence.id}/derivatives`;
+      const child = await api.post<EvidenceItem>(endpoint, fd);
       setCreatedChild(child);
-      setSuccess(`Derivative ${child.evidence_code} linked to parent ${evidence.evidence_code}.`);
+      setSuccess(
+        isRevision
+          ? `Revised derivative ${child.evidence_code} (Gen ${child.generation}) created; previous version preserved.`
+          : `Derivative ${child.evidence_code} linked to parent ${evidence.evidence_code}.`
+      );
       setShowDerive(false);
+      setShowRevise(false);
       setDerivTitle("");
       setDerivOp("");
       setDerivPurpose("");
       setDerivFile(null);
-      const aud = await api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidence.id}`);
+      const [aud, lin] = await Promise.all([
+        api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidence.id}`),
+        api.get<LineageGraph>(`/evidence/${evidence.id}/lineage`).catch(() => null),
+      ]);
       setAudits(aud);
+      setLineageGraph(lin);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Derivative registration failed.");
     } finally {
@@ -150,14 +213,20 @@ export function EvidenceDetailPage() {
     setSuccess(null);
     setSavingMeta(true);
     try {
-      const updated = await api.patch<EvidenceItem>(`/evidence/${evidence.id}`, {
-        title: editTitle.trim(),
-        purpose: editPurpose.trim(),
+      const payload: Record<string, string> = {
         description: editDescription.trim(),
-      });
+        storage_location: editLocation.trim() || "Digital Vault",
+      };
+      if (evidence.generation > 0 || isAdmin(user?.role)) {
+        payload.title = editTitle.trim();
+        payload.purpose = editPurpose.trim();
+      }
+      const updated = await api.patch<EvidenceItem>(`/evidence/${evidence.id}`, payload);
       setEvidence(updated);
       setShowEdit(false);
-      setSuccess("Evidence descriptive metadata updated (cryptographic SHA-256 and file remain immutable).");
+      setSuccess("Evidence metadata updated (SHA-256 baseline and encrypted file remain immutable).");
+      const lbl = await api.get<EvidenceLabel>(`/evidence/${evidence.id}/label`);
+      setLabelData(lbl);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to update metadata.");
     } finally {
@@ -165,18 +234,64 @@ export function EvidenceDetailPage() {
     }
   };
 
-  const canDerive = user?.role === "Administrator" || user?.role === "Investigator";
+  const handleToggleHold = async (enableHold: boolean) => {
+    if (!evidence) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated = await api.post<EvidenceItem>(`/evidence/${evidence.id}/hold`, {
+        legal_hold: enableHold,
+        legal_hold_reason: enableHold ? holdReason.trim() || "Active legal preservation hold" : "",
+        retention_until: retentionDate ? new Date(retentionDate).toISOString() : null,
+      });
+      setEvidence(updated);
+      setSuccess(enableHold ? "Legal Hold placed and recorded on ledger." : "Legal Hold released.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Legal hold update failed.");
+    }
+  };
+
+  const handleUpdateDisposition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evidence) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated = await api.post<EvidenceItem>(`/evidence/${evidence.id}/disposition`, {
+        disposition_status: dispositionStatus,
+        disposition_notes: dispositionNotes.trim(),
+      });
+      setEvidence(updated);
+      setDispositionNotes("");
+      setSuccess(`Disposition updated to ${updated.disposition_status} and anchored on ledger.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Disposition update failed.");
+    }
+  };
+
+  const adminUser = isAdmin(user?.role);
+  const canDerive = canDeriveEvidence(user?.role);
   const canEditMeta =
     !!evidence &&
     !!user &&
-    (user.role === "Administrator" ||
-      (user.role === "Investigator" &&
+    !evidence.legal_hold &&
+    evidence.disposition_status === "ACTIVE" &&
+    (adminUser ||
+      (canEditEvidenceMeta(user.role) &&
         (evidence.registered_by_id === user.id || evidence.current_custodian_id === user.id)));
+  const canManageHold =
+    !!evidence &&
+    !!user &&
+    canPlaceLegalHold(user.role) &&
+    (adminUser ||
+      user.role === "Senior Investigator / Supervisor" ||
+      evidence.registered_by_id === user.id ||
+      evidence.current_custodian_id === user.id);
 
   return (
     <AppShell
       title={evidence ? `${evidence.evidence_code} — ${evidence.title}` : "Evidence Details"}
-      subtitle="Cryptographic identity, custody state, off-chain encryption metadata, and derivative creation"
+      subtitle="Cryptographic identity, custody state, original evidence protection, legal hold, and derivative creation"
       actions={
         evidence && (
           <>
@@ -189,10 +304,24 @@ export function EvidenceDetailPage() {
             </button>
             <button
               type="button"
-              onClick={handleExport}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-500/35 bg-teal-500/10 px-3 py-2 text-xs font-medium text-teal-200 hover:bg-teal-500/20"
+              onClick={() => void handleExport("pdf")}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-500/35 bg-teal-500/15 px-3 py-2 text-xs font-medium text-teal-200 hover:bg-teal-500/25"
             >
-              <FileOutput className="h-3.5 w-3.5" /> Export Provenance
+              <FileOutput className="h-3.5 w-3.5" /> Provenance PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExport("json")}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400"
+            >
+              JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAuditCertificate()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+            >
+              <FileText className="h-3.5 w-3.5" /> Audit Certificate (PDF)
             </button>
             <Link
               to={`/lineage/${evidence.id}`}
@@ -231,6 +360,10 @@ export function EvidenceDetailPage() {
                 </Badge>
                 <Badge variant="slate">{evidence.evidence_type}</Badge>
                 <Badge variant="amber">{evidence.custody_status}</Badge>
+                {evidence.legal_hold && <Badge variant="red">LEGAL HOLD</Badge>}
+                <Badge variant={evidence.disposition_status === "ACTIVE" ? "emerald" : "slate"}>
+                  {evidence.disposition_status}
+                </Badge>
                 {evidence.parent_evidence_id && (
                   <Link
                     to={`/evidence/${evidence.parent_evidence_id}`}
@@ -245,7 +378,7 @@ export function EvidenceDetailPage() {
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-xs">
               <div>
-                <div className="text-slate-400">SHA-256 Digest</div>
+                <div className="text-slate-400">SHA-256 Digest (Immutable)</div>
                 <div className="mt-1"><HashPill hash={evidence.sha256_hash} /></div>
               </div>
               <div>
@@ -257,8 +390,10 @@ export function EvidenceDetailPage() {
                 <div className="mt-1 text-slate-100">{evidence.original_filename} ({formatBytes(evidence.file_size_bytes)})</div>
               </div>
               <div>
-                <div className="text-slate-400">Encryption</div>
-                <div className="mt-1 font-mono text-teal-300">{evidence.encryption_alg}</div>
+                <div className="text-slate-400">Storage Location &amp; Encryption</div>
+                <div className="mt-1 text-teal-300">
+                  {evidence.storage_location || "Digital Vault"} • <span className="font-mono">{evidence.encryption_alg}</span>
+                </div>
               </div>
               <div>
                 <div className="text-slate-400">Current Custodian</div>
@@ -274,6 +409,15 @@ export function EvidenceDetailPage() {
                 <div className="text-slate-400">Blockchain TX ID</div>
                 <div className="mt-1 font-mono text-cyan-300 break-all">{evidence.blockchain_tx_id || "—"}</div>
               </div>
+              {evidence.legal_hold && (
+                <div className="sm:col-span-2">
+                  <div className="text-rose-300 font-semibold">Legal Hold Active</div>
+                  <div className="mt-1 text-slate-200">
+                    {evidence.legal_hold_reason || "Preservation hold enabled"}
+                    {evidence.retention_until ? ` • Retain until ${formatDateTime(evidence.retention_until)}` : ""}
+                  </div>
+                </div>
+              )}
               {evidence.derivation_operation && (
                 <div>
                   <div className="text-slate-400">Derivation Operation</div>
@@ -296,11 +440,36 @@ export function EvidenceDetailPage() {
               {canDerive && (
                 <button
                   type="button"
-                  onClick={() => setShowDerive((s) => !s)}
+                  onClick={() => {
+                    setShowRevise(false);
+                    setShowDerive((s) => !s);
+                  }}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
                 >
                   <GitBranch className="h-3.5 w-3.5" />
                   {showDerive ? "Hide Derivative Form" : "Register Derivative Artifact"}
+                </button>
+              )}
+              {canDerive && evidence.generation > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDerive(false);
+                    setShowRevise((s) => {
+                      const next = !s;
+                      if (next) {
+                        setDerivTitle(`${evidence.title} (Revised)`);
+                        setDerivType(evidence.evidence_type);
+                        setDerivOp("Derivative Artifact Revision");
+                        setDerivPurpose(evidence.purpose);
+                      }
+                      return next;
+                    });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-400/40 bg-teal-500/15 px-3.5 py-2 text-xs font-semibold text-teal-200 hover:bg-teal-500/25"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {showRevise ? "Hide Revision Form" : "Create Revised Version (Preserve Previous)"}
                 </button>
               )}
               {canEditMeta && (
@@ -310,7 +479,7 @@ export function EvidenceDetailPage() {
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400"
                 >
                   <Edit3 className="h-3.5 w-3.5" />
-                  {showEdit ? "Cancel Edit" : "Edit Metadata"}
+                  {showEdit ? "Cancel Edit" : "Edit Notes / Location"}
                 </button>
               )}
               <Link
@@ -322,24 +491,92 @@ export function EvidenceDetailPage() {
             </div>
           </Card>
 
+          {labelData && <EvidenceLabelCard label={labelData} />}
+
+          {lineageGraph && (
+            <Card className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">
+                  Version History &amp; Derivative Lineage ({lineageGraph.nodes.length} Artifact Version{lineageGraph.nodes.length === 1 ? "" : "s"})
+                </h2>
+                <Link to={`/lineage/${evidence.id}`} className="text-xs text-cyan-400 hover:underline">
+                  Inspect Interactive DAG →
+                </Link>
+              </div>
+              {lineageGraph.warnings && lineageGraph.warnings.length > 0 && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+                  {lineageGraph.warnings.join(" | ")}
+                </div>
+              )}
+              <div className="space-y-2 text-xs">
+                {lineageGraph.nodes.map((node) => (
+                  <div
+                    key={node.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+                      node.id === evidence.id
+                        ? "border-cyan-500/50 bg-cyan-950/25"
+                        : "border-slate-800 bg-slate-950/60"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={node.generation === 0 ? "teal" : "cyan"}>
+                        {node.evidence_code} • G{node.generation}
+                      </Badge>
+                      <span className="font-medium text-white">{node.title}</span>
+                      <span className="text-slate-400">{node.derivation_operation || "Original"}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-cyan-300">{node.sha256_hash.slice(0, 14)}…</span>
+                      {node.id !== evidence.id ? (
+                        <Link to={`/evidence/${node.id}`} className="text-cyan-400 hover:underline">
+                          Open Version →
+                        </Link>
+                      ) : (
+                        <span className="text-teal-300 font-semibold">Current</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
           {showEdit && canEditMeta && (
             <Card>
-              <h2 className="text-sm font-semibold text-white mb-4">Update Descriptive Metadata</h2>
+              <h2 className="text-sm font-semibold text-white mb-2">Update Storage Location &amp; Descriptive Notes</h2>
+              {evidence.generation === 0 && !adminUser && (
+                <p className="text-xs text-amber-300 mb-3">
+                  Original evidence protection active: registered title, file bytes, and SHA-256 hash are locked against modification.
+                </p>
+              )}
               <form onSubmit={handleSaveMetadata} className="space-y-3">
+                {(evidence.generation > 0 || adminUser) && (
+                  <>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                    />
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      value={editPurpose}
+                      onChange={(e) => setEditPurpose(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                    />
+                  </>
+                )}
                 <input
                   type="text"
                   required
                   minLength={2}
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
-                />
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={editPurpose}
-                  onChange={(e) => setEditPurpose(e.target.value)}
+                  value={editLocation}
+                  onChange={(e) => setEditLocation(e.target.value)}
+                  placeholder="Storage Location"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
                 />
                 <textarea
@@ -362,12 +599,20 @@ export function EvidenceDetailPage() {
             </Card>
           )}
 
-          {showDerive && canDerive && (
+          {(showDerive || showRevise) && canDerive && (
             <Card>
-              <h2 className="text-sm font-semibold text-white mb-4">
-                Register Derivative Linked to {evidence.evidence_code}
+              <h2 className="text-sm font-semibold text-white mb-2">
+                {showRevise
+                  ? `Create Revised Version of ${evidence.evidence_code} (Previous Version Preserved)`
+                  : `Register Derivative Linked to ${evidence.evidence_code}`}
               </h2>
-              <form onSubmit={handleCreateDerivative} className="grid gap-3.5 sm:grid-cols-2">
+              {showRevise && (
+                <p className="text-xs text-teal-300 mb-3">
+                  Uploading a revised artifact stores a separate encrypted copy with its own SHA-256 hash and preserves{" "}
+                  <span className="font-mono">{evidence.evidence_code}</span> unchanged as parent.
+                </p>
+              )}
+              <form onSubmit={(e) => void handleCreateDerivative(e, showRevise)} className="grid gap-3.5 sm:grid-cols-2">
                 <input
                   type="text"
                   required
@@ -382,6 +627,20 @@ export function EvidenceDetailPage() {
                   value={derivOp}
                   onChange={(e) => setDerivOp(e.target.value)}
                   placeholder="Operation (e.g. Image Extraction, Log Filtering)"
+                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  value={derivToolName}
+                  onChange={(e) => setDerivToolName(e.target.value)}
+                  placeholder="Forensic Tool Name (e.g. Autopsy)"
+                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  value={derivToolVersion}
+                  onChange={(e) => setDerivToolVersion(e.target.value)}
+                  placeholder="Tool Version (e.g. 4.21.0)"
                   className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
                 />
                 <select
@@ -417,11 +676,100 @@ export function EvidenceDetailPage() {
                     disabled={deriving}
                     className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
                   >
-                    {deriving ? "Registering Derivative..." : "Link Derivative & Record Lineage"}
+                    {deriving
+                      ? "Saving..."
+                      : showRevise
+                        ? "Save Revised Version (Preserve Previous)"
+                        : "Link Derivative & Record Lineage"}
                   </button>
                 </div>
               </form>
             </Card>
+          )}
+
+          {canManageHold && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Card className="space-y-3">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-rose-300" />
+                  Legal Hold &amp; Retention Governance
+                </h2>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={holdReason}
+                    onChange={(e) => setHoldReason(e.target.value)}
+                    placeholder="Legal hold court order / reason"
+                    className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                  />
+                  <input
+                    type="date"
+                    value={retentionDate}
+                    onChange={(e) => setRetentionDate(e.target.value)}
+                    className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                    aria-label="Retention date"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {!evidence.legal_hold ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleHold(true)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+                    >
+                      <Lock className="h-3.5 w-3.5" /> Place Legal Hold
+                    </button>
+                  ) : adminUser ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleHold(false)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                    >
+                      <Unlock className="h-3.5 w-3.5" /> Release Legal Hold (Admin)
+                    </button>
+                  ) : (
+                    <div className="text-xs text-amber-300">
+                      Legal hold active — only an Administrator may release it directly.
+                    </div>
+                  )}
+                </div>
+              </Card>
+
+              <Card className="space-y-3">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Archive className="h-4 w-4 text-amber-300" />
+                  Evidence Archival &amp; Disposition
+                </h2>
+                <form onSubmit={handleUpdateDisposition} className="grid gap-2 sm:grid-cols-3">
+                  <select
+                    value={dispositionStatus}
+                    onChange={(e) => setDispositionStatus(e.target.value as "ACTIVE" | "ARCHIVED" | "DISPOSED")}
+                    className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="ARCHIVED">ARCHIVED</option>
+                    {adminUser && <option value="DISPOSED">DISPOSED (Admin)</option>}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    value={dispositionNotes}
+                    onChange={(e) => setDispositionNotes(e.target.value)}
+                    placeholder="Disposition justification note"
+                    className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                  />
+                  <div className="sm:col-span-3 flex justify-end">
+                    <button
+                      type="submit"
+                      className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      Update Disposition
+                    </button>
+                  </div>
+                </form>
+              </Card>
+            </div>
           )}
 
           <div className="grid gap-6 lg:grid-cols-2">

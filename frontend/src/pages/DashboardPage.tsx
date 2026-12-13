@@ -18,6 +18,7 @@ import { OnboardingBanner } from "../components/onboarding/OnboardingBanner";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
+import { canRegisterEvidence } from "../lib/roles";
 import { formatDateTime } from "../lib/format";
 import type { DashboardSummary } from "../types";
 
@@ -87,7 +88,7 @@ export function DashboardPage() {
               {data.metrics.unread_notifications} Alerts
             </Link>
           )}
-          {user && user.role !== "Verifier" && (
+          {user && canRegisterEvidence(user.role) && (
             <Link
               to="/evidence/register"
               className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
