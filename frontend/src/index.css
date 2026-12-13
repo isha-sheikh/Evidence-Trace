@@ -4,12 +4,23 @@
   :root {
     --font-sans: "Fira Sans", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "Fira Code", ui-monospace, SFMono-Regular, monospace;
+    color-scheme: dark;
+  }
+
+  html.light {
+    color-scheme: light;
   }
 
   body {
     font-family: var(--font-sans);
     background-color: #050a14;
     color: #e2e8f0;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  html.light body {
+    background-color: #f1f5f9;
+    color: #0f172a;
   }
 
   code, pre, .font-mono {
@@ -24,6 +35,12 @@
   background-size: 32px 32px;
 }
 
+html.light .forensic-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(14, 116, 144, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(14, 116, 144, 0.07) 1px, transparent 1px);
+}
+
 .forensic-card {
   background: linear-gradient(180deg, rgba(13, 23, 42, 0.92) 0%, rgba(8, 15, 29, 0.96) 100%);
   border: 1px solid rgba(34, 211, 238, 0.14);
@@ -33,4 +50,133 @@
 .forensic-card-glow {
   border-color: rgba(34, 211, 238, 0.32);
   box-shadow: 0 0 24px rgba(6, 182, 212, 0.12), inset 0 1px 0 rgba(34, 211, 238, 0.14);
+}
+
+html.light .forensic-card {
+  background: #ffffff;
+  border: 1px solid rgba(14, 116, 144, 0.22);
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+}
+
+html.light .forensic-card-glow {
+  border-color: rgba(8, 145, 178, 0.45);
+  box-shadow: 0 4px 20px rgba(8, 145, 178, 0.12);
+}
+
+/* Crisp light-mode surface & ink overrides across all EvidenceTrace modules */
+html.light .bg-\[\#050a14\],
+html.light .bg-\[\#040811\] {
+  background-color: #f1f5f9 !important;
+}
+
+html.light .bg-\[\#050a14\]\/85 {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+}
+
+html.light .bg-\[\#070e1c\] {
+  background-color: #ffffff !important;
+}
+
+html.light [class*="bg-slate-950"] {
+  background-color: #f8fafc !important;
+}
+
+html.light [class*="bg-slate-900"] {
+  background-color: #f1f5f9 !important;
+}
+
+html.light [class*="bg-slate-800"] {
+  background-color: #e2e8f0 !important;
+}
+
+html.light [class*="bg-cyan-950"] {
+  background-color: #ecfeff !important;
+}
+
+html.light [class*="bg-teal-950"] {
+  background-color: #f0fdfa !important;
+}
+
+html.light [class*="bg-emerald-950"] {
+  background-color: #ecfdf5 !important;
+}
+
+html.light [class*="bg-amber-950"] {
+  background-color: #fffbeb !important;
+}
+
+html.light [class*="bg-rose-950"] {
+  background-color: #fff1f2 !important;
+}
+
+html.light .border-slate-800,
+html.light .border-slate-800\/70,
+html.light .border-slate-800\/80,
+html.light .border-slate-700,
+html.light .border-slate-700\/70 {
+  border-color: #cbd5e1 !important;
+}
+
+html.light .divide-slate-800\/70 > :not(:last-child),
+html.light .divide-slate-800\/80 > :not(:last-child),
+html.light .divide-slate-800\/60 > :not(:last-child) {
+  border-color: #e2e8f0 !important;
+}
+
+html.light .text-white,
+html.light .text-slate-100,
+html.light .text-slate-200 {
+  color: #0f172a !important;
+}
+
+html.light button.bg-rose-600.text-white,
+html.light button.bg-cyan-600.text-white,
+html.light button.bg-emerald-600.text-white,
+html.light a.bg-cyan-600.text-white {
+  color: #ffffff !important;
+}
+
+html.light .text-slate-300 {
+  color: #334155 !important;
+}
+
+html.light .text-slate-400,
+html.light .text-slate-500 {
+  color: #475569 !important;
+}
+
+html.light .text-cyan-200,
+html.light .text-cyan-300,
+html.light .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+html.light .text-teal-200,
+html.light .text-teal-300,
+html.light .text-teal-400 {
+  color: #0f766e !important;
+}
+
+html.light .text-emerald-200,
+html.light .text-emerald-300,
+html.light .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html.light .text-amber-100,
+html.light .text-amber-200,
+html.light .text-amber-300,
+html.light .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html.light .text-rose-200,
+html.light .text-rose-300,
+html.light .text-rose-400 {
+  color: #be123c !important;
+}
+
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: #64748b !important;
 }

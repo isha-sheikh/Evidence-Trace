@@ -118,6 +118,7 @@ def _to_user_response(user: User) -> UserResponse:
         is_verified=user.is_verified,
         onboarding_completed=user.onboarding_completed,
         analytics_opt_in=user.analytics_opt_in,
+        theme_preference=user.theme_preference or "dark",
         created_at=user.created_at,
     )
 
@@ -688,6 +689,8 @@ def update_profile(
         current_user.analytics_opt_in = payload.analytics_opt_in
     if payload.onboarding_completed is not None:
         current_user.onboarding_completed = payload.onboarding_completed
+    if payload.theme_preference is not None:
+        current_user.theme_preference = payload.theme_preference
     current_user.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(current_user)

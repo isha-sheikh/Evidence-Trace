@@ -15,6 +15,7 @@ export interface User {
   is_verified: boolean;
   onboarding_completed: boolean;
   analytics_opt_in: boolean;
+  theme_preference?: "dark" | "light";
   created_at: string;
 }
 

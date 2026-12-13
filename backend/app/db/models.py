@@ -44,6 +44,7 @@ class User(Base):
     is_deleted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     analytics_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    theme_preference: Mapped[str] = mapped_column(String(16), nullable=False, default="dark")
     failed_login_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tokens_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

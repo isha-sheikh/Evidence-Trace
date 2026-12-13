@@ -40,6 +40,7 @@ def _serialize_user(u: User) -> UserResponse:
         is_verified=u.is_verified,
         onboarding_completed=u.onboarding_completed,
         analytics_opt_in=u.analytics_opt_in,
+        theme_preference=u.theme_preference or "dark",
         created_at=u.created_at,
     )
 

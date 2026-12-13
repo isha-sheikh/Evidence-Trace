@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
+import { useTheme } from "../../context/ThemeContext";
 import type { EvidenceItem, LineageEdge } from "../../types";
 import { truncateHash } from "../../lib/format";
 
@@ -13,6 +14,8 @@ interface Props {
 
 export function LineageGraphCanvas({ nodes, edges, selectedId, missingParentIds = [], onSelectNode }: Props) {
   const [zoom, setZoom] = useState(1);
+  const { theme } = useTheme();
+  const isLight = theme === "light";
 
   const layout = useMemo(() => {
     const byGen = new Map<number, EvidenceItem[]>();
@@ -123,14 +126,14 @@ export function LineageGraphCanvas({ nodes, edges, selectedId, missingParentIds 
                   width={116}
                   height={20}
                   rx={6}
-                  fill="#0b1526"
-                  stroke="#164e63"
+                  fill={isLight ? "#ffffff" : "#0b1526"}
+                  stroke={isLight ? "#0e7490" : "#164e63"}
                 />
                 <text
                   x={mx}
                   y={(y1 + y2) / 2 + 2}
                   textAnchor="middle"
-                  fill="#67e8f9"
+                  fill={isLight ? "#0e7490" : "#67e8f9"}
                   fontSize="10"
                   fontFamily="Fira Code, monospace"
                 >
@@ -161,21 +164,21 @@ export function LineageGraphCanvas({ nodes, edges, selectedId, missingParentIds 
                   width={layout.nodeWidth}
                   height={layout.nodeHeight}
                   rx={10}
-                  fill={isSelected ? "#0f253d" : "#0b1424"}
-                  stroke={hasMissingParent ? "#f59e0b" : isSelected ? "#22d3ee" : isRoot ? "#14b8a6" : "#1e3a5f"}
+                  fill={isSelected ? (isLight ? "#e0f2fe" : "#0f253d") : isLight ? "#ffffff" : "#0b1424"}
+                  stroke={hasMissingParent ? "#f59e0b" : isSelected ? "#0891b2" : isRoot ? "#0d9488" : isLight ? "#cbd5e1" : "#1e3a5f"}
                   strokeDasharray={hasMissingParent ? "5 3" : undefined}
                   strokeWidth={isSelected || hasMissingParent ? 2 : 1.25}
                 />
-                <text x={12} y={22} fill={hasMissingParent ? "#fbbf24" : isRoot ? "#5eead4" : "#38bdf8"} fontSize="11" fontWeight="600" fontFamily="Fira Code, monospace">
+                <text x={12} y={22} fill={hasMissingParent ? "#d97706" : isRoot ? (isLight ? "#0f766e" : "#5eead4") : isLight ? "#0369a1" : "#38bdf8"} fontSize="11" fontWeight="600" fontFamily="Fira Code, monospace">
                   {node.evidence_code} • G{node.generation}{hasMissingParent ? " • ORPHAN" : ""}
                 </text>
-                <text x={12} y={42} fill="#f1f5f9" fontSize="12" fontWeight="600">
+                <text x={12} y={42} fill={isLight ? "#0f172a" : "#f1f5f9"} fontSize="12" fontWeight="600">
                   {node.title.length > 26 ? `${node.title.slice(0, 25)}…` : node.title}
                 </text>
-                <text x={12} y={62} fill="#94a3b8" fontSize="10">
+                <text x={12} y={62} fill={isLight ? "#475569" : "#94a3b8"} fontSize="10">
                   {isRoot ? "Original Evidence" : `Op: ${node.derivation_operation || "Derivative"}`}
                 </text>
-                <text x={12} y={84} fill="#67e8f9" fontSize="10" fontFamily="Fira Code, monospace">
+                <text x={12} y={84} fill={isLight ? "#0e7490" : "#67e8f9"} fontSize="10" fontFamily="Fira Code, monospace">
                   SHA: {truncateHash(node.sha256_hash, 8, 8)}
                 </text>
               </g>

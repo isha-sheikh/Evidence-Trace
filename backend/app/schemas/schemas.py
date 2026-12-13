@@ -51,6 +51,7 @@ class ProfileUpdateRequest(StrictModel):
     badge_number: str | None = Field(default=None, max_length=64)
     analytics_opt_in: bool | None = None
     onboarding_completed: bool | None = None
+    theme_preference: Literal["dark", "light"] | None = None
 
 
 class ChangePasswordRequest(StrictModel):
@@ -74,6 +75,7 @@ class UserResponse(BaseModel):
     is_verified: bool
     onboarding_completed: bool
     analytics_opt_in: bool
+    theme_preference: str = "dark"
     created_at: datetime
 
 

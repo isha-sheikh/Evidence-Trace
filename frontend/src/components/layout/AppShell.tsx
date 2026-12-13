@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
+  ArrowLeft,
   Bell,
   Blocks,
   Database,
@@ -12,13 +13,16 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Moon,
   Settings,
   ShieldCheck,
   ShieldEllipsis,
+  Sun,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../context/ThemeContext";
 import { api, NOTIFICATIONS_UPDATED_EVENT } from "../../lib/api";
 import { normalizeRole } from "../../lib/roles";
 import { Badge } from "../ui/Primitives";
@@ -57,10 +61,21 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+
+  const showBackButton = location.pathname !== "/dashboard";
+  const handleBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === "number" && idx > 0) {
+      navigate(-1);
+    } else {
+      navigate("/dashboard");
+    }
+  };
 
   const loadUnreadCount = useCallback(() => {
     if (!user) return;
@@ -217,12 +232,36 @@ export function AppShell({
               >
                 <Menu className="h-5 w-5" />
               </button>
+              {showBackButton && (
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-400"
+                  aria-label="Go back"
+                  title="Return to previous view (falls back to Dashboard)"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="hidden sm:inline">Back</span>
+                </button>
+              )}
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-white">{title}</h1>
                 {subtitle && <p className="text-xs sm:text-sm text-slate-400">{subtitle}</p>}
               </div>
             </div>
-            {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {actions}
+              <button
+                type="button"
+                onClick={() => void toggleTheme()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-1.5 text-xs text-slate-300 hover:border-cyan-400"
+                aria-label="Toggle color theme"
+                title={`Switch to ${theme === "dark" ? "Light" : "Dark"} Mode`}
+              >
+                {theme === "dark" ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-cyan-400" />}
+                <span className="hidden md:inline">{theme === "dark" ? "Light" : "Dark"}</span>
+              </button>
+            </div>
           </div>
         </header>
 

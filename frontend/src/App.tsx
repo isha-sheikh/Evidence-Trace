@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LoadingState } from "./components/ui/Primitives";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { trackEvent } from "./lib/analytics";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
@@ -62,7 +63,8 @@ export function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <BrowserRouter>
+        <ThemeProvider>
+          <BrowserRouter>
           <RouteTracker />
           <Routes>
             <Route path="/" element={<LandingPage />} />
@@ -105,7 +107,8 @@ export function App() {
 
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
-        </BrowserRouter>
+          </BrowserRouter>
+        </ThemeProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

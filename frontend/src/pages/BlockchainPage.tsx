@@ -15,10 +15,22 @@ const EVENT_TYPES = [
   "CUSTODY_REJECTED",
   "ACCESS_AUDIT",
   "INTEGRITY_VERIFIED",
+  "TAMPER_SIMULATION",
+  "CASE_CLOSED",
+  "EVIDENCE_HOLD_UPDATED",
+  "EVIDENCE_DISPOSITION",
 ];
+
+interface FabricHealth {
+  configured_mode: string;
+  gateway_reachable: boolean;
+  detail?: string;
+  error?: string;
+}
 
 export function BlockchainPage() {
   const [status, setStatus] = useState<BlockchainStatus | null>(null);
+  const [fabricHealth, setFabricHealth] = useState<FabricHealth | null>(null);
   const [txs, setTxs] = useState<BlockchainTransaction[]>([]);
   const [eventFilter, setEventFilter] = useState("");
   const [modeFilter, setModeFilter] = useState("");
@@ -34,12 +46,14 @@ export function BlockchainPage() {
       if (evType) qs.set("event_type", evType);
       if (mode) qs.set("mode", mode);
       const q = qs.toString() ? `?${qs.toString()}` : "";
-      const [st, list] = await Promise.all([
+      const [st, list, fHealth] = await Promise.all([
         api.get<BlockchainStatus>("/blockchain/status"),
         api.get<BlockchainTransaction[]>(`/blockchain/transactions${q}`),
+        api.get<FabricHealth>("/blockchain/fabric/health").catch(() => null),
       ]);
       setStatus(st);
       setTxs(list);
+      setFabricHealth(fHealth);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to load blockchain ledger.");
     } finally {
@@ -85,6 +99,15 @@ export function BlockchainPage() {
             <div>Live Fabric TXs: <span className="font-mono text-emerald-300">{status.fabric_transactions}</span></div>
             <div>Dev Simulation TXs: <span className="font-mono text-amber-300">{status.simulation_transactions}</span></div>
           </div>
+          {fabricHealth && (
+            <div className="text-xs text-slate-300 flex flex-wrap items-center gap-2">
+              <span className="font-medium text-slate-400">Fabric Gateway Probe:</span>
+              <Badge variant={fabricHealth.gateway_reachable ? "emerald" : "slate"}>
+                {fabricHealth.gateway_reachable ? "Reachable" : "Not Connected"}
+              </Badge>
+              <span>{fabricHealth.detail || fabricHealth.error || "Ready"}</span>
+            </div>
+          )}
           {!status.is_live_fabric && (
             <p className="text-xs text-amber-200/90 bg-amber-950/30 border border-amber-500/25 rounded-lg px-3 py-2">
               Running in <strong>Development Simulation Mode</strong> (HMAC-SHA256 chained ledger). Set{" "}

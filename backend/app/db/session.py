@@ -48,6 +48,9 @@ def ensure_sqlite_migrations(target_engine) -> None:
 
     Base.metadata.create_all(bind=target_engine)
     column_migrations: dict[str, list[tuple[str, str]]] = {
+        "users": [
+            ("theme_preference", "VARCHAR(16) NOT NULL DEFAULT 'dark'"),
+        ],
         "cases": [
             ("incident_type", "VARCHAR(100) NOT NULL DEFAULT 'Digital Forensics'"),
             ("incident_location", "VARCHAR(255) NOT NULL DEFAULT ''"),

@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { KeyRound, Save, Trash2, UserCog } from "lucide-react";
+import { KeyRound, Moon, Save, Sun, Trash2, UserCog } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
-import { Card, ErrorAlert, SuccessAlert } from "../components/ui/Primitives";
+import { Badge, Card, ErrorAlert, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import { api, ApiError, setStoredToken } from "../lib/api";
 
 export function SettingsPage() {
   const { user, refreshUser } = useAuth();
+  const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(user?.full_name || "");
@@ -89,9 +91,56 @@ export function SettingsPage() {
   };
 
   return (
-    <AppShell title="Profile & Settings" subtitle="Manage analyst profile, password rotation, telemetry preferences, and account deletion">
+    <AppShell title="Profile & Settings" subtitle="Manage analyst profile, Dark/Light theme, password rotation, telemetry preferences, and account deletion">
       <ErrorAlert message={error} />
       <SuccessAlert message={success} />
+
+      <Card glow className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+              {theme === "dark" ? <Moon className="h-4 w-4 text-cyan-400" /> : <Sun className="h-4 w-4 text-amber-400" />}
+              Interface Theme Preference
+            </h2>
+            <p className="text-xs text-slate-400 mt-1">
+              Switch between Forensic Dark Mode and Daylight Light Mode. Saved automatically to your account profile across refreshes and future logins.
+            </p>
+          </div>
+          <Badge variant={theme === "dark" ? "cyan" : "amber"}>
+            Active: {theme === "dark" ? "Dark Mode" : "Light Mode"}
+          </Badge>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              void setTheme("dark");
+              setSuccess("Switched to Forensic Dark Mode and saved preference.");
+            }}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition ${
+              theme === "dark"
+                ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                : "border-slate-700 bg-slate-950/70 text-slate-300 hover:border-cyan-400"
+            }`}
+          >
+            <Moon className="h-4 w-4" /> Dark Mode (Forensic Navy)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void setTheme("light");
+              setSuccess("Switched to Light Mode and saved preference.");
+            }}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition ${
+              theme === "light"
+                ? "border-cyan-500 bg-cyan-500/20 text-cyan-200"
+                : "border-slate-700 bg-slate-950/70 text-slate-300 hover:border-cyan-400"
+            }`}
+          >
+            <Sun className="h-4 w-4" /> Light Mode (High Contrast)
+          </button>
+        </div>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
