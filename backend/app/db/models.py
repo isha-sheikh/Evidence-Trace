@@ -19,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -28,10 +29,15 @@ JSON_B = JSON().with_variant(JSONB(), "postgresql")
 
 
 class StrUUID(TypeDecorator):
-    """Store 36-char UUID strings in SQLite and convert PostgreSQL UUID objects cleanly to str."""
+    """Store 36-char UUID strings in SQLite and native PostgreSQL UUIDs, returning str."""
 
     impl = String(36)
     cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(PG_UUID(as_uuid=False))
+        return dialect.type_descriptor(String(36))
 
     def process_bind_param(self, value, dialect):
         if value is None:

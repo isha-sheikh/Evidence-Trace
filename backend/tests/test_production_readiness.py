@@ -559,3 +559,80 @@ def test_postgres_jsonb_dialect_compilation_and_safe_db_error_logging(client):
     assert "neondb_owner" not in log_line
     assert "TopSecretParamValue123!" not in log_line
     assert "secret-jwt-value" not in log_line
+
+
+def test_postgres_uuid_dialect_binding_across_models():
+    import uuid
+    from sqlalchemy import create_engine, insert
+    from sqlalchemy.dialects import sqlite
+    from app.db.models import (
+        AccessAuditLog,
+        ApprovalRequest,
+        AuthToken,
+        EvidenceItem,
+        RefreshToken,
+        SecurityAuditLog,
+        StrUUID,
+        TelemetryEvent,
+        User,
+        VerificationLog,
+    )
+
+    pg_engine = create_engine("postgresql+psycopg://u:p@localhost/d")
+    pg_dialect = pg_engine.dialect
+    sqlite_dialect = sqlite.dialect()
+    assert pg_dialect._bind_typing_render_casts is True
+
+    expected_uuid_cols = {
+        TelemetryEvent: ("id", "user_id"),
+        SecurityAuditLog: ("id", "user_id"),
+        AccessAuditLog: ("id", "evidence_id", "user_id"),
+        VerificationLog: ("id", "evidence_id", "verified_by_id"),
+        EvidenceItem: ("id", "case_id", "parent_evidence_id", "root_evidence_id", "archived_by_id", "current_custodian_id", "registered_by_id"),
+        RefreshToken: ("id", "user_id", "family_id", "replaced_by_id"),
+        User: ("id",),
+        AuthToken: ("id", "user_id"),
+        ApprovalRequest: ("id", "entity_id", "requested_by_id", "reviewed_by_id"),
+    }
+
+    for model_cls, uuid_cols in expected_uuid_cols.items():
+        compiled_insert = str(insert(model_cls).compile(dialect=pg_dialect))
+        for col_name in uuid_cols:
+            col_type = model_cls.__table__.c[col_name].type
+            assert isinstance(col_type, StrUUID)
+            assert col_type.compile(dialect=pg_dialect) == "UUID"
+            assert col_type.compile(dialect=sqlite_dialect) == "VARCHAR(36)"
+            assert f"%({col_name})s::UUID" in compiled_insert, compiled_insert
+            assert f"%({col_name})s::VARCHAR" not in compiled_insert, compiled_insert
+
+    # Verify telemetry INSERT specifically binds id/user_id as UUID and metadata_json as JSONB
+    tel_sql = str(
+        insert(TelemetryEvent)
+        .values(
+            id=str(uuid.uuid4()),
+            user_id=None,
+            category="analytics",
+            event_name="login_view",
+            metadata_json={"ok": "1"},
+        )
+        .compile(dialect=pg_dialect)
+    )
+    assert "%(id)s::UUID" in tel_sql
+    assert "%(user_id)s::UUID" in tel_sql
+    assert "%(metadata_json)s::JSONB" in tel_sql
+    assert "%(id)s::VARCHAR" not in tel_sql
+
+    # Verify SecurityAuditLog.entity_id remains VARCHAR(64) (matches 003 DDL) while id/user_id bind as UUID
+    audit_sql = str(insert(SecurityAuditLog).compile(dialect=pg_dialect))
+    assert "%(id)s::UUID" in audit_sql
+    assert "%(user_id)s::UUID" in audit_sql
+    assert "%(entity_id)s::VARCHAR" in audit_sql
+    assert "%(details_json)s::JSONB" in audit_sql
+
+    # Verify StrUUID returns str from both PostgreSQL UUID objects and strings (API boundary compatibility)
+    sample_uuid = uuid.uuid4()
+    bp = StrUUID().bind_processor(pg_dialect)
+    rp = StrUUID().result_processor(pg_dialect, None)
+    assert (bp(sample_uuid) if bp else str(sample_uuid)) == str(sample_uuid)
+    assert isinstance(rp(sample_uuid), str)
+    assert rp(sample_uuid) == str(sample_uuid)
