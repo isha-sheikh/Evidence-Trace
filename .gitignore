@@ -6,6 +6,8 @@ __pycache__/
 venv/
 .pytest_cache/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite3
 
 # Node / Frontend
@@ -22,11 +24,10 @@ dist-ssr/
 *.key
 *.crt
 
-# Local storage & dev outbox
+# Local storage, backups & dev outbox
 local_vault/
 email_outbox/
-backups/*.dump
-backups/*.sql.enc
+backups/
 
 # IDE
 .vscode/
