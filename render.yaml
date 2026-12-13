@@ -25,7 +25,9 @@ services:
       - key: FRONTEND_URL
         value: https://evidencetrace.vercel.app
       - key: ALLOWED_ORIGINS
-        value: https://evidencetrace.vercel.app
+        value: https://evidencetrace.vercel.app,https://evidencetrace-a2izvb266-byte-forge-ba64.vercel.app
+      - key: ALLOWED_ORIGIN_REGEX
+        value: ^https://evidencetrace-[a-z0-9-]+-byte-forge-ba64\.vercel\.app$
       - key: TRUST_PROXY_HEADERS
         value: "true"
       - key: COOKIE_SAMESITE

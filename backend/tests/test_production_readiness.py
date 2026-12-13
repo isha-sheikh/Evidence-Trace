@@ -364,3 +364,116 @@ def test_sqlite_to_postgres_migration_preserves_data_and_verifies_hashes(tmp_pat
     assert res["postgres_counts"]["evidence_items"] == 1
     assert res["uploaded_objects"] == 1
     assert res["verified_remote_objects"] == 1
+
+
+def test_production_cors_500_headers_docs_disabled_and_login_flow(tmp_path: Path):
+    import uuid
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+    from app.core.config import get_settings
+    from app.db.models import StrUUID, User
+    from app.db import session as db_session
+    from app.main import create_app
+    from tests.conftest import create_verified_user
+
+    # Verify StrUUID converts PostgreSQL-style uuid.UUID values back to str
+    u_id = uuid.uuid4()
+    conv = StrUUID()
+    assert conv.process_result_value(u_id, None) == str(u_id)
+    assert isinstance(conv.process_result_value(u_id, None), str)
+    assert conv.process_bind_param(u_id, None) == str(u_id)
+
+    prod_env = {
+        "APP_ENV": "production",
+        "FRONTEND_URL": "https://evidencetrace.vercel.app",
+        "ALLOWED_ORIGINS": "https://evidencetrace.vercel.app,https://evidencetrace-a2izvb266-byte-forge-ba64.vercel.app",
+        "ALLOWED_ORIGIN_REGEX": r"^https://evidencetrace-[a-z0-9-]+-byte-forge-ba64\.vercel\.app$",
+        "TRUST_PROXY_HEADERS": "true",
+        "COOKIE_SAMESITE": "none",
+        "DATABASE_URL": "postgresql://evidencetrace_app:StrongPass123!@pg.internal:5432/evidencetrace",
+        "STORAGE_BACKEND": "postgres",
+        "EMAIL_MODE": "resend",
+        "RESEND_API_KEY": "re_test_key_placeholder",
+        "RESEND_FROM_EMAIL": "EvidenceTrace <onboarding@resend.dev>",
+    }
+
+    # Verify overly permissive regex is rejected in production
+    with pytest.raises(ValueError, match="ALLOWED_ORIGIN_REGEX"):
+        Settings(**_valid_prod_kwargs(ALLOWED_ORIGIN_REGEX=".*"))
+
+    user_id = create_verified_user(
+        email="prod.login.check@example.org",
+        full_name="Prod Login Checker",
+        role="Forensic Investigator",
+    )
+    assert user_id
+
+    with patch.dict(os.environ, prod_env, clear=False):
+        get_settings.cache_clear()
+        prod_app = create_app()
+        prod_client = TestClient(prod_app, raise_server_exceptions=False)
+
+        # 1. Docs stay disabled in production (404)
+        docs_res = prod_client.get("/docs")
+        assert docs_res.status_code == 404
+
+        # 2. Health check succeeds and reports schema status
+        health_res = prod_client.get("/health")
+        assert health_res.status_code == 200
+        assert health_res.json()["status"] == "ok"
+        assert health_res.json()["database_schema"] == "ready"
+
+        # 3. CORS preflight allows both main Vercel domain and deployment alias origin (plus regex match)
+        for allowed_origin in (
+            "https://evidencetrace.vercel.app",
+            "https://evidencetrace-a2izvb266-byte-forge-ba64.vercel.app",
+            "https://evidencetrace-5j01zjzs1-byte-forge-ba64.vercel.app",
+        ):
+            opt = prod_client.options(
+                "/api/v1/auth/login",
+                headers={
+                    "Origin": allowed_origin,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            assert opt.status_code == 200, opt.text
+            assert opt.headers.get("access-control-allow-origin") == allowed_origin
+            assert opt.headers.get("access-control-allow-credentials") == "true"
+
+        disallowed = prod_client.options(
+            "/api/v1/auth/login",
+            headers={
+                "Origin": "https://evil.example.org",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert disallowed.status_code == 400
+        assert "access-control-allow-origin" not in disallowed.headers
+
+        # 4. Real POST /api/v1/auth/login succeeds cross-origin with CORS headers and Secure SameSite=None cookie
+        login_res = prod_client.post(
+            "/api/v1/auth/login",
+            headers={"Origin": "https://evidencetrace-a2izvb266-byte-forge-ba64.vercel.app"},
+            json={"email": "prod.login.check@example.org", "password": "ForensicPass!2026"},
+        )
+        assert login_res.status_code == 200, login_res.text
+        assert login_res.headers.get("access-control-allow-origin") == "https://evidencetrace-a2izvb266-byte-forge-ba64.vercel.app"
+        assert login_res.json()["user"]["email"] == "prod.login.check@example.org"
+        assert login_res.json()["access_token"]
+
+        # 5. Unhandled exception (500) preserves CORS and security headers so browsers receive ApiError(500)
+        with patch("app.api.v1.auth.verify_password", side_effect=RuntimeError("simulated db failure")):
+            err_res = prod_client.post(
+                "/api/v1/auth/login",
+                headers={"Origin": "https://evidencetrace.vercel.app"},
+                json={"email": "prod.login.check@example.org", "password": "ForensicPass!2026"},
+            )
+        assert err_res.status_code == 500
+        assert err_res.json() == {"detail": "An internal server error occurred."}
+        assert err_res.headers.get("access-control-allow-origin") == "https://evidencetrace.vercel.app"
+        assert err_res.headers.get("access-control-allow-credentials") == "true"
+        assert err_res.headers.get("x-content-type-options") == "nosniff"
+
+    get_settings.cache_clear()

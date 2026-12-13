@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import secrets
 from functools import lru_cache
 from pathlib import Path
@@ -58,6 +59,7 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:5173"
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    ALLOWED_ORIGIN_REGEX: str = ""
     TRUST_PROXY_HEADERS: bool = False
 
     DATABASE_URL: str = "sqlite:///./evidencetrace_dev.db"
@@ -150,9 +152,24 @@ class Settings(BaseSettings):
     def validate_origins(cls, v: str) -> str:
         return v.strip()
 
+    @field_validator("ALLOWED_ORIGIN_REGEX")
+    @classmethod
+    def validate_origin_regex(cls, v: str) -> str:
+        cleaned = v.strip()
+        if cleaned:
+            try:
+                re.compile(cleaned)
+            except re.error as exc:
+                raise ValueError(f"Invalid ALLOWED_ORIGIN_REGEX: {exc}") from exc
+        return cleaned
+
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def cors_origin_regex(self) -> str | None:
+        return self.ALLOWED_ORIGIN_REGEX or None
 
     @property
     def aes_master_key(self) -> bytes:
@@ -184,6 +201,8 @@ class Settings(BaseSettings):
                 raise ValueError("STORAGE_BACKEND=minio requires MINIO_ACCESS_KEY and MINIO_SECRET_KEY.")
             if "*" in self.cors_origins:
                 raise ValueError("Wildcard CORS origins are forbidden in production.")
+            if self.ALLOWED_ORIGIN_REGEX in {".*", "^.*$", "https://.*", "^https://.*$"}:
+                raise ValueError("Overly permissive ALLOWED_ORIGIN_REGEX is forbidden in production.")
             if self.EMAIL_MODE == "smtp" and (not self.SMTP_HOST or self.SMTP_HOST == "localhost"):
                 raise ValueError("Production SMTP mode requires a valid external SMTP_HOST.")
             if self.EMAIL_MODE == "smtp" and self.SMTP_USERNAME and (not self.SMTP_PASSWORD or "CHANGE_ME" in self.SMTP_PASSWORD):
