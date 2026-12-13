@@ -124,7 +124,7 @@ def test_phase3_custody_notifications_and_approval_workflows_end_to_end(client: 
     """Covers Requirements 1, 2, 3, 8 & Tests 2-9, 11: Custody + Approvals + Mismatch security alerts."""
     officer_id = create_verified_user(email="p3.off@lab.example.org", full_name="Officer Intake", role="Police Officer")
     inv_id = create_verified_user(email="p3.inv@lab.example.org", full_name="Analyst Forensic", role="Forensic Investigator")
-    sup_id = create_verified_user(email="p3.sup@lab.example.org", full_name="Supervisor Senior", role="Senior Investigator / Supervisor")
+    sup_id = create_verified_user(email="p3.sup@lab.example.org", full_name="Supervisor Senior", role="Senior Investigator")
     admin_id = create_verified_user(email="p3.adm@lab.example.org", full_name="System Admin", role="Administrator")
 
     off_tok = login_token(client, "p3.off@lab.example.org")
@@ -291,7 +291,7 @@ def test_phase3_rbac_admin_dashboard_and_jwt_expiry_security(client: TestClient)
     """Covers Requirements 5, 6, 7 & Tests 12-15: Strict RBAC, Admin Governance Overview & JWT Expiry/Logout."""
     create_verified_user(email="rbac.off@lab.example.org", full_name="Officer", role="Police Officer")
     create_verified_user(email="rbac.inv@lab.example.org", full_name="Investigator", role="Forensic Investigator")
-    create_verified_user(email="rbac.sup@lab.example.org", full_name="Supervisor", role="Senior Investigator / Supervisor")
+    create_verified_user(email="rbac.sup@lab.example.org", full_name="Supervisor", role="Senior Investigator")
     adm_id = create_verified_user(email="rbac.adm@lab.example.org", full_name="Admin", role="Administrator")
 
     off_tok = login_token(client, "rbac.off@lab.example.org")
@@ -316,7 +316,7 @@ def test_phase3_rbac_admin_dashboard_and_jwt_expiry_security(client: TestClient)
     assert ov_data["active_users"] == 4
     assert ov_data["users_by_role"]["Police Officer"] == 1
     assert ov_data["users_by_role"]["Forensic Investigator"] == 1
-    assert ov_data["users_by_role"]["Senior Investigator / Supervisor"] == 1
+    assert ov_data["users_by_role"]["Senior Investigator"] == 1
     assert ov_data["users_by_role"]["Administrator"] == 1
 
     # Expired JWT never accepted, logout revokes both access token & refresh cookie

@@ -87,9 +87,13 @@ class AuthResponse(BaseModel):
 
 
 class AdminUserUpdateRequest(StrictModel):
-    role: RoleName | None = None
+    role: str | None = Field(default=None, min_length=2, max_length=64)
     is_active: bool | None = None
     is_verified: bool | None = None
+
+
+class AdminRoleAssignRequest(StrictModel):
+    role: str = Field(min_length=2, max_length=64)
 
 
 # --- Case Schemas ---
@@ -423,7 +427,7 @@ class AdminUserCreateRequest(StrictModel):
     full_name: str = Field(min_length=2, max_length=150)
     organization: str = Field(default="Digital Forensics Unit", min_length=2, max_length=150)
     badge_number: str | None = Field(default=None, max_length=64)
-    role: RoleName = "Forensic Investigator"
+    role: str = Field(default="Forensic Investigator", min_length=2, max_length=64)
     password: str = Field(min_length=10, max_length=128)
 
 

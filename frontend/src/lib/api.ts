@@ -1,4 +1,5 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "") + "/api/v1";
+const RAW_API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+const API_BASE = (RAW_API_ORIGIN.endsWith("/api/v1") ? RAW_API_ORIGIN : `${RAW_API_ORIGIN}/api/v1`);
 const TOKEN_KEY = "evidencetrace_token";
 export const SESSION_EXPIRED_EVENT = "evidencetrace:session-expired";
 export const SESSION_EXPIRED_NOTICE_KEY = "evidencetrace_session_notice";

@@ -40,7 +40,7 @@ def test_phase4_theme_preference_persists_across_logout_and_relogin(client: Test
 def test_phase4_cross_module_data_consistency_and_multi_account_flow(client: TestClient):
     off_id = create_verified_user(email="p4.off@lab.example.org", full_name="Officer Phase4", role="Police Officer")
     inv_id = create_verified_user(email="p4.inv@lab.example.org", full_name="Analyst Phase4", role="Forensic Investigator")
-    sup_id = create_verified_user(email="p4.sup@lab.example.org", full_name="Supervisor Phase4", role="Senior Investigator / Supervisor")
+    sup_id = create_verified_user(email="p4.sup@lab.example.org", full_name="Supervisor Phase4", role="Senior Investigator")
     adm_id = create_verified_user(email="p4.adm@lab.example.org", full_name="Admin Phase4", role="Administrator")
 
     off_tok = login_token(client, "p4.off@lab.example.org")

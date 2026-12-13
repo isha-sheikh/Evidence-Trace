@@ -66,7 +66,7 @@ export function RegisterPage() {
           </Link>
           <h1 className="text-xl font-bold text-[#171717]">Create Forensic Account</h1>
           <p className="text-xs text-[#404040]">
-            New accounts start as Investigator and require email verification before sign-in.
+            New accounts start as Forensic Investigator and require email verification before sign-in.
           </p>
         </div>
 

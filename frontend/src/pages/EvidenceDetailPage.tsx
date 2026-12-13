@@ -15,7 +15,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
 import { formatBytes, formatDateTime } from "../lib/format";
-import { canDeriveEvidence, canEditEvidenceMeta, canPlaceLegalHold, isAdmin } from "../lib/roles";
+import { canDeriveEvidence, canEditEvidenceMeta, canPlaceLegalHold, isAdmin, normalizeRole } from "../lib/roles";
 import type { AccessAuditLog, CustodyEvent, EvidenceItem, EvidenceLabel, LineageGraph, VerificationResult } from "../types";
 
 export function EvidenceDetailPage() {
@@ -284,7 +284,7 @@ export function EvidenceDetailPage() {
     !!user &&
     canPlaceLegalHold(user.role) &&
     (adminUser ||
-      user.role === "Senior Investigator / Supervisor" ||
+      normalizeRole(user.role) === "Senior Investigator" ||
       evidence.registered_by_id === user.id ||
       evidence.current_custodian_id === user.id);
 

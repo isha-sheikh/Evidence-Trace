@@ -1,0 +1,63 @@
+# Render Blueprint for EvidenceTrace Free Tier Backend Deployment
+# Deploy backend Docker service on Render Free (750 hrs/mo, 512 MB RAM, no credit card).
+# Pair with Neon Free PostgreSQL (1 GB permanent) + Backblaze B2 Free (10 GB private S3 storage)
+# + Resend Free HTTPS Email API (since Render Free blocks outbound SMTP ports 25/465/587)
+# + existing Vercel Free Frontend (https://evidencetrace.vercel.app).
+
+services:
+  - type: web
+    name: evidencetrace-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_NAME
+        value: EvidenceTrace
+      - key: APP_VERSION
+        value: 1.0.0
+      - key: API_V1_PREFIX
+        value: /api/v1
+      - key: FRONTEND_URL
+        value: https://evidencetrace.vercel.app
+      - key: ALLOWED_ORIGINS
+        value: https://evidencetrace.vercel.app
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: STORAGE_BACKEND
+        value: minio
+      - key: MINIO_SECURE
+        value: "true"
+      - key: MINIO_BUCKET_NAME
+        value: evidencetrace-vault
+      - key: MAX_UPLOAD_SIZE_BYTES
+        value: "52428800"
+      - key: FABRIC_MODE
+        value: simulation
+      - key: EMAIL_MODE
+        value: resend
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: AES_256_MASTER_KEY_B64
+        sync: false
+      - key: FABRIC_LEDGER_SIGNING_KEY
+        sync: false
+      - key: MINIO_ENDPOINT
+        sync: false
+      - key: MINIO_REGION
+        sync: false
+      - key: MINIO_ACCESS_KEY
+        sync: false
+      - key: MINIO_SECRET_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false

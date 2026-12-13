@@ -589,7 +589,7 @@ export function LandingPage() {
                   Enforces strict server-side separation across{" "}
                   <strong className="text-white">Police Officer</strong>,{" "}
                   <strong className="text-white">Forensic Investigator</strong>,{" "}
-                  <strong className="text-white">Senior Investigator / Supervisor</strong>, and{" "}
+                  <strong className="text-white">Senior Investigator</strong>, and{" "}
                   <strong className="text-white">Administrator</strong> permissions.
                 </p>
               </div>

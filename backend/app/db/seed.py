@@ -61,7 +61,7 @@ def seed_development_data() -> None:
             full_name="Priya Nair",
             organization="Independent Forensic Audit Board",
             badge_number="SUP-209",
-            role="Senior Investigator / Supervisor",
+            role="Senior Investigator",
             password_hash=hash_password(demo_pw),
             is_active=True,
             is_verified=True,
@@ -87,7 +87,7 @@ def seed_development_data() -> None:
         print("  Administrator:                    admin@evidencetrace.example.org")
         print("  Police Officer:                   officer@evidencetrace.example.org")
         print("  Forensic Investigator:            investigator@evidencetrace.example.org")
-        print("  Senior Investigator / Supervisor: verifier@evidencetrace.example.org")
+        print("  Senior Investigator:              verifier@evidencetrace.example.org")
         if not os.environ.get("SEED_DEMO_PASSWORD"):
             print(f"  Generated Demo Password: {demo_pw}")
     finally:

@@ -1,8 +1,9 @@
-export type UserRole =
+export type OperationalRole =
   | "Police Officer"
   | "Forensic Investigator"
-  | "Senior Investigator / Supervisor"
-  | "Administrator";
+  | "Senior Investigator";
+
+export type UserRole = OperationalRole | "Administrator";
 
 export interface User {
   id: string;

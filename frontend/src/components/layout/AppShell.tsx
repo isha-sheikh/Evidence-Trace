@@ -45,7 +45,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Integrity Verify", to: "/verify", icon: ShieldCheck },
   { label: "Blockchain Audit", to: "/blockchain", icon: Blocks },
   { label: "Notifications", to: "/notifications", icon: Bell },
-  { label: "Users & Roles", to: "/admin/users", icon: Users, roles: ["Administrator"] },
+  { label: "User Management", to: "/admin/users", icon: Users, roles: ["Administrator"] },
   { label: "Profile & Settings", to: "/settings", icon: Settings },
 ];
 
@@ -196,7 +196,7 @@ export function AppShell({
                 variant={
                   normalizeRole(user.role) === "Administrator"
                     ? "amber"
-                    : normalizeRole(user.role) === "Senior Investigator / Supervisor"
+                    : normalizeRole(user.role) === "Senior Investigator"
                       ? "teal"
                       : normalizeRole(user.role) === "Police Officer"
                         ? "emerald"

@@ -3,22 +3,24 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Server, ShieldAlert, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
+import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import { ALL_ROLES } from "../lib/roles";
+import { ALL_ROLES, OPERATIONAL_ROLES, normalizeRole } from "../lib/roles";
 import type {
   AdminOverview,
   AdminSystemConfig,
   ApprovalRequest,
+  OperationalRole,
   RolePermissionMatrix,
   SecurityAuditLog,
   SystemHealth,
   User,
-  UserRole,
   VerificationResult,
 } from "../types";
 
 export function AdminUsersPage() {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>([]);
@@ -31,13 +33,20 @@ export function AdminUsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const [pendingRoleDrafts, setPendingRoleDrafts] = useState<Record<string, OperationalRole>>({});
+  const [confirmRoleTarget, setConfirmRoleTarget] = useState<{
+    user: User;
+    nextRole: OperationalRole;
+  } | null>(null);
+  const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
+
   const [showCreate, setShowCreate] = useState(false);
   const [newUser, setNewUser] = useState({
     email: "",
     full_name: "",
     organization: "Digital Forensics Unit",
     badge_number: "",
-    role: "Police Officer" as UserRole,
+    role: "Police Officer" as OperationalRole,
     password: "",
   });
 
@@ -70,13 +79,13 @@ export function AdminUsersPage() {
     refreshGovernance();
   }, []);
 
-  const updateUser = async (userId: string, patch: { role?: UserRole; is_active?: boolean; is_verified?: boolean }) => {
+  const updateUser = async (userId: string, patch: { is_active?: boolean; is_verified?: boolean }) => {
     setError(null);
     setSuccess(null);
     try {
       const updated = await api.patch<User>(`/users/${userId}`, patch);
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
-      setSuccess(`Updated account permissions for ${updated.email}.`);
+      setSuccess(`Updated account status for ${updated.email}.`);
       const [secList, ov] = await Promise.all([
         api.get<SecurityAuditLog[]>("/audit/security"),
         api.get<AdminOverview>("/users/admin/overview"),
@@ -86,6 +95,59 @@ export function AdminUsersPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to update user.");
     }
+  };
+
+  const handleStageRole = (target: User, nextRole: OperationalRole) => {
+    setError(null);
+    setSuccess(null);
+    setPendingRoleDrafts((prev) => ({ ...prev, [target.id]: nextRole }));
+    if (nextRole !== normalizeRole(target.role)) {
+      setConfirmRoleTarget({ user: target, nextRole });
+    } else if (confirmRoleTarget?.user.id === target.id) {
+      setConfirmRoleTarget(null);
+    }
+  };
+
+  const handleConfirmRoleAssignment = async () => {
+    if (!confirmRoleTarget) return;
+    const { user: target, nextRole } = confirmRoleTarget;
+    setError(null);
+    setSuccess(null);
+    setSavingRoleId(target.id);
+    try {
+      const updated = await api.patch<User>(`/users/${target.id}/role`, { role: nextRole });
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? updated : u)));
+      setPendingRoleDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[target.id];
+        return copy;
+      });
+      setConfirmRoleTarget(null);
+      setSuccess(
+        `Role updated for ${updated.full_name} (${updated.email}): ${normalizeRole(target.role)} → ${updated.role}. User notified and audit logged.`
+      );
+      const [uList, secList, ov] = await Promise.all([
+        api.get<User[]>("/users"),
+        api.get<SecurityAuditLog[]>("/audit/security"),
+        api.get<AdminOverview>("/users/admin/overview"),
+      ]);
+      setUsers(uList);
+      setSecurityEvents(secList.slice(0, 20));
+      setOverview(ov);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Failed to assign role.");
+    } finally {
+      setSavingRoleId(null);
+    }
+  };
+
+  const handleCancelRoleConfirmation = (userId: string) => {
+    setPendingRoleDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[userId];
+      return copy;
+    });
+    setConfirmRoleTarget(null);
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
@@ -168,10 +230,10 @@ export function AdminUsersPage() {
             />
             <select
               value={newUser.role}
-              onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
+              onChange={(e) => setNewUser({ ...newUser, role: e.target.value as OperationalRole })}
               className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs font-medium text-[#171717]"
             >
-              {ALL_ROLES.map((r) => (
+              {OPERATIONAL_ROLES.map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
@@ -273,118 +335,208 @@ export function AdminUsersPage() {
             </>
           )}
 
+          {confirmRoleTarget && (
+            <Card glow className="border-[#B99A63] bg-[#FFFDF7] dark:bg-[#172C4B]">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1 text-xs">
+                  <div className="font-semibold text-[#171717] dark:text-white flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-[#B99A63]" />
+                    Confirm Operational Role Assignment
+                  </div>
+                  <p className="text-[#333333] dark:text-[#EAF0F6]">
+                    Change role for <strong>{confirmRoleTarget.user.full_name}</strong> ({confirmRoleTarget.user.email}) from{" "}
+                    <Badge variant="amber">{normalizeRole(confirmRoleTarget.user.role)}</Badge> to{" "}
+                    <Badge variant="emerald">{confirmRoleTarget.nextRole}</Badge>?
+                  </p>
+                  <p className="text-[11px] text-[#404040] dark:text-[#C6D0DB]">
+                    Saving updates backend authorization immediately, invalidates prior sessions, notifies the affected user, and writes an audit record.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={savingRoleId === confirmRoleTarget.user.id}
+                    onClick={() => void handleConfirmRoleAssignment()}
+                    className="cursor-pointer rounded-lg bg-[#172C4B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#243E60] disabled:opacity-50 dark:bg-white dark:text-[#14243D]"
+                  >
+                    {savingRoleId === confirmRoleTarget.user.id ? "Saving Role..." : "Confirm & Save Role"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingRoleId === confirmRoleTarget.user.id}
+                    onClick={() => handleCancelRoleConfirmation(confirmRoleTarget.user.id)}
+                    className="cursor-pointer rounded-lg border border-[#C6D0DB] bg-white px-3.5 py-2 text-xs font-medium text-[#171717] hover:bg-[#EAF0F6] dark:bg-transparent dark:text-white"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </Card>
+          )}
+
           <Card className="p-0 overflow-hidden">
             <div className="flex items-center gap-2 border-b border-[#C6D0DB] dark:border-[#9CB6D0]/20 px-4 sm:px-5 py-3.5 text-sm font-semibold text-[#171717] dark:text-white">
               <Users className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" /> Registered Accounts ({users.length})
             </div>
             <div className="md:hidden divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
-              {users.map((u) => (
-                <div key={`m-user-${u.id}`} className="p-4 space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#171717] dark:text-white break-words">{u.full_name}</div>
-                      <div className="text-[#333333] dark:text-[#C6D0DB] break-all">{u.email}</div>
-                      <div className="text-[11px] text-[#404040] dark:text-[#C6D0DB] mt-0.5 break-words">
-                        {u.organization} {u.badge_number ? `• ${u.badge_number}` : ""}
+              {users.map((u) => {
+                const canonicalRole = normalizeRole(u.role);
+                const isProtectedAdmin = canonicalRole === "Administrator" || u.id === currentUser?.id;
+                const stagedRole = pendingRoleDrafts[u.id] ?? (canonicalRole as OperationalRole);
+                const hasPendingChange = !isProtectedAdmin && stagedRole !== canonicalRole;
+                return (
+                  <div key={`m-user-${u.id}`} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#171717] dark:text-white break-words">{u.full_name}</div>
+                        <div className="text-[#333333] dark:text-[#C6D0DB] break-all">{u.email}</div>
+                        <div className="text-[11px] text-[#404040] dark:text-[#C6D0DB] mt-0.5 break-words">
+                          {u.organization} {u.badge_number ? `• ${u.badge_number}` : ""}
+                        </div>
                       </div>
+                      <span className="text-[11px] text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(u.created_at)}</span>
                     </div>
-                    <span className="text-[11px] text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(u.created_at)}</span>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Badge variant={canonicalRole === "Administrator" ? "amber" : "cyan"}>{canonicalRole}</Badge>
+                      {isProtectedAdmin ? (
+                        <span className="text-[11px] text-[#404040] dark:text-[#C6D0DB]">
+                          Protected Administrator account
+                        </span>
+                      ) : (
+                        <>
+                          <select
+                            aria-label={`Assign operational role for ${u.email}`}
+                            value={stagedRole}
+                            onChange={(e) => handleStageRole(u, e.target.value as OperationalRole)}
+                            className="et-input w-full sm:w-auto min-w-0 rounded border border-[#C6D0DB] bg-[#F6F8FB] px-2.5 py-1.5 text-xs font-medium text-[#171717]"
+                          >
+                            {OPERATIONAL_ROLES.map((r) => (
+                              <option key={r} value={r}>
+                                {r}
+                              </option>
+                            ))}
+                          </select>
+                          {hasPendingChange && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRoleTarget({ user: u, nextRole: stagedRole })}
+                              className="cursor-pointer rounded bg-[#172C4B] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#243E60]"
+                            >
+                              Save Role
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void updateUser(u.id, { is_verified: !u.is_verified })}
+                        className="cursor-pointer"
+                      >
+                        <Badge variant={u.is_verified ? "emerald" : "amber"}>
+                          {u.is_verified ? "Verified" : "Pending"}
+                        </Badge>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void updateUser(u.id, { is_active: !u.is_active })}
+                        className="cursor-pointer"
+                      >
+                        <Badge variant={u.is_active ? "cyan" : "red"}>
+                          {u.is_active ? "Active" : "Suspended"}
+                        </Badge>
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <select
-                      aria-label={`Role for ${u.email}`}
-                      value={u.role}
-                      onChange={(e) => void updateUser(u.id, { role: e.target.value as UserRole })}
-                      className="et-input w-full sm:w-auto min-w-0 rounded border border-[#C6D0DB] bg-[#F6F8FB] px-2.5 py-1.5 text-xs font-medium text-[#171717]"
-                    >
-                      {ALL_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => void updateUser(u.id, { is_verified: !u.is_verified })}
-                      className="cursor-pointer"
-                    >
-                      <Badge variant={u.is_verified ? "emerald" : "amber"}>
-                        {u.is_verified ? "Verified" : "Pending"}
-                      </Badge>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void updateUser(u.id, { is_active: !u.is_active })}
-                      className="cursor-pointer"
-                    >
-                      <Badge variant={u.is_active ? "cyan" : "red"}>
-                        {u.is_active ? "Active" : "Suspended"}
-                      </Badge>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="et-table-head border-b border-[#C6D0DB] bg-[#EAF0F6] text-[#171717] uppercase">
                   <tr>
-                    <th className="px-4 py-3">Analyst / Officer</th>
+                    <th className="px-4 py-3">User Name &amp; Email</th>
                     <th className="px-4 py-3">Organization &amp; Badge</th>
-                    <th className="px-4 py-3">System Role</th>
-                    <th className="px-4 py-3">Verified</th>
-                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Current Role</th>
+                    <th className="px-4 py-3">Assign Operational Role</th>
+                    <th className="px-4 py-3">Account Status</th>
                     <th className="px-4 py-3">Created</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
-                  {users.map((u) => (
-                    <tr key={u.id} className="hover:bg-[#F6F8FB] dark:hover:bg-white/5">
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-[#171717] dark:text-white">{u.full_name}</div>
-                        <div className="text-[#404040] dark:text-[#C6D0DB]">{u.email}</div>
-                      </td>
-                      <td className="px-4 py-3 text-[#262626] dark:text-[#C6D0DB]">
-                        {u.organization} {u.badge_number ? `• ${u.badge_number}` : ""}
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          value={u.role}
-                          onChange={(e) => void updateUser(u.id, { role: e.target.value as UserRole })}
-                          className="et-input rounded border border-[#C6D0DB] bg-[#F6F8FB] px-2 py-1 text-xs font-medium text-[#171717]"
-                        >
-                          {ALL_ROLES.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => void updateUser(u.id, { is_verified: !u.is_verified })}
-                          className="cursor-pointer"
-                        >
-                          <Badge variant={u.is_verified ? "emerald" : "amber"}>
-                            {u.is_verified ? "Verified" : "Pending"}
-                          </Badge>
-                        </button>
-                      </td>
-                      <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => void updateUser(u.id, { is_active: !u.is_active })}
-                          className="cursor-pointer"
-                        >
-                          <Badge variant={u.is_active ? "cyan" : "red"}>
-                            {u.is_active ? "Active" : "Suspended"}
-                          </Badge>
-                        </button>
-                      </td>
-                      <td className="px-4 py-3 text-[#404040] dark:text-[#CBD5E1] whitespace-nowrap">{formatDateTime(u.created_at)}</td>
-                    </tr>
-                  ))}
+                  {users.map((u) => {
+                    const canonicalRole = normalizeRole(u.role);
+                    const isProtectedAdmin = canonicalRole === "Administrator" || u.id === currentUser?.id;
+                    const stagedRole = pendingRoleDrafts[u.id] ?? (canonicalRole as OperationalRole);
+                    const hasPendingChange = !isProtectedAdmin && stagedRole !== canonicalRole;
+                    return (
+                      <tr key={u.id} className="hover:bg-[#F6F8FB] dark:hover:bg-white/5">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-[#171717] dark:text-white">{u.full_name}</div>
+                          <div className="text-[#404040] dark:text-[#C6D0DB]">{u.email}</div>
+                        </td>
+                        <td className="px-4 py-3 text-[#262626] dark:text-[#C6D0DB]">
+                          {u.organization} {u.badge_number ? `• ${u.badge_number}` : ""}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant={canonicalRole === "Administrator" ? "amber" : "cyan"}>{canonicalRole}</Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          {isProtectedAdmin ? (
+                            <span className="text-[11px] font-medium text-[#404040] dark:text-[#C6D0DB]">
+                              Administrator (Protected)
+                            </span>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <select
+                                aria-label={`Operational role for ${u.email}`}
+                                value={stagedRole}
+                                onChange={(e) => handleStageRole(u, e.target.value as OperationalRole)}
+                                className="et-input rounded border border-[#C6D0DB] bg-[#F6F8FB] px-2 py-1 text-xs font-medium text-[#171717]"
+                              >
+                                {OPERATIONAL_ROLES.map((r) => (
+                                  <option key={r} value={r}>
+                                    {r}
+                                  </option>
+                                ))}
+                              </select>
+                              {hasPendingChange && (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRoleTarget({ user: u, nextRole: stagedRole })}
+                                  className="cursor-pointer rounded bg-[#172C4B] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#243E60]"
+                                >
+                                  Save Role
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void updateUser(u.id, { is_verified: !u.is_verified })}
+                              className="cursor-pointer"
+                            >
+                              <Badge variant={u.is_verified ? "emerald" : "amber"}>
+                                {u.is_verified ? "Verified" : "Pending"}
+                              </Badge>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void updateUser(u.id, { is_active: !u.is_active })}
+                              className="cursor-pointer"
+                            >
+                              <Badge variant={u.is_active ? "cyan" : "red"}>
+                                {u.is_active ? "Active" : "Suspended"}
+                              </Badge>
+                            </button>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-[#404040] dark:text-[#CBD5E1] whitespace-nowrap">{formatDateTime(u.created_at)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

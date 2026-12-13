@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.permissions import PERMISSION_MATRIX, SYSTEM_ROLES
@@ -121,8 +122,10 @@ def test_phase1_four_roles_permission_matrix_and_legacy_migration(client: TestCl
     try:
         legacy_inv_row = db.get(User, legacy_inv)
         legacy_ver_row = db.get(User, legacy_ver)
+        sup_row = db.execute(select(User).where(User.email == "sup@lab.example.org")).scalar_one_or_none()
         assert legacy_inv_row is not None and legacy_inv_row.role == "Forensic Investigator"
-        assert legacy_ver_row is not None and legacy_ver_row.role == "Senior Investigator / Supervisor"
+        assert legacy_ver_row is not None and legacy_ver_row.role == "Senior Investigator"
+        assert sup_row is not None and sup_row.role == "Senior Investigator"
     finally:
         db.close()
 
@@ -371,7 +374,7 @@ def test_phase1_case_closure_all_paths_custody_guard_and_case_audit_visibility(c
     owner_id = create_verified_user(email="cl_owner@lab.example.org", full_name="Close Owner", role="Forensic Investigator")
     co_id = create_verified_user(email="cl_co@lab.example.org", full_name="Co Member", role="Forensic Investigator")
     create_verified_user(email="cl_other@lab.example.org", full_name="Unrelated Inv", role="Forensic Investigator")
-    create_verified_user(email="cl_sup@lab.example.org", full_name="Close Sup", role="Senior Investigator / Supervisor")
+    create_verified_user(email="cl_sup@lab.example.org", full_name="Close Sup", role="Senior Investigator")
 
     owner_tok = login_token(client, "cl_owner@lab.example.org")
     co_tok = login_token(client, "cl_co@lab.example.org")

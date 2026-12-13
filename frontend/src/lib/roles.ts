@@ -1,19 +1,25 @@
-import type { UserRole } from "../types";
+import type { OperationalRole, UserRole } from "../types";
+
+export const OPERATIONAL_ROLES: readonly OperationalRole[] = [
+  "Police Officer",
+  "Forensic Investigator",
+  "Senior Investigator",
+];
 
 export const ALL_ROLES: readonly UserRole[] = [
   "Police Officer",
   "Forensic Investigator",
-  "Senior Investigator / Supervisor",
+  "Senior Investigator",
   "Administrator",
 ];
 
 export function normalizeRole(role?: string | null): UserRole {
   if (role === "Investigator") return "Forensic Investigator";
-  if (role === "Verifier") return "Senior Investigator / Supervisor";
+  if (role === "Verifier" || role === "Senior Investigator / Supervisor") return "Senior Investigator";
   if (
     role === "Police Officer" ||
     role === "Forensic Investigator" ||
-    role === "Senior Investigator / Supervisor" ||
+    role === "Senior Investigator" ||
     role === "Administrator"
   ) {
     return role;
@@ -27,7 +33,7 @@ export function isAdmin(role?: string | null): boolean {
 
 export function isSupervisorOrAdmin(role?: string | null): boolean {
   const r = normalizeRole(role);
-  return r === "Administrator" || r === "Senior Investigator / Supervisor";
+  return r === "Administrator" || r === "Senior Investigator";
 }
 
 export function canCreateCase(role?: string | null): boolean {
@@ -40,14 +46,14 @@ export function canEditCase(role?: string | null): boolean {
   return (
     r === "Police Officer" ||
     r === "Forensic Investigator" ||
-    r === "Senior Investigator / Supervisor" ||
+    r === "Senior Investigator" ||
     r === "Administrator"
   );
 }
 
 export function canCloseCase(role?: string | null): boolean {
   const r = normalizeRole(role);
-  return r === "Forensic Investigator" || r === "Senior Investigator / Supervisor" || r === "Administrator";
+  return r === "Forensic Investigator" || r === "Senior Investigator" || r === "Administrator";
 }
 
 export function canDeleteEmptyCase(role?: string | null): boolean {
@@ -72,7 +78,7 @@ export function canEditEvidenceMeta(role?: string | null): boolean {
 
 export function canPlaceLegalHold(role?: string | null): boolean {
   const r = normalizeRole(role);
-  return r === "Forensic Investigator" || r === "Senior Investigator / Supervisor" || r === "Administrator";
+  return r === "Forensic Investigator" || r === "Senior Investigator" || r === "Administrator";
 }
 
 export function canTransferCustody(role?: string | null): boolean {

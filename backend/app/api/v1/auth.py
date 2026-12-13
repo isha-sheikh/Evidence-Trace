@@ -187,7 +187,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     logger.info("New user registered: user_id=%s delivery_mode=%s", user.id, delivery.mode)
     msg = (
         "Registration successful. Verification email sent to your inbox. Please verify your email before signing in."
-        if delivery.mode == "smtp"
+        if delivery.mode in {"smtp", "resend"}
         else "Registration successful. Local dev outbox mode is active (no external SMTP configured); use the Verify Email page dev outbox helper to retrieve your token."
     )
     return {
@@ -283,7 +283,7 @@ def resend_verification(payload: ResendVerificationRequest, db: Session = Depend
 
     msg = (
         "If an unverified account exists for that email, a verification link has been sent."
-        if delivery_mode == "smtp"
+        if delivery_mode in {"smtp", "resend"}
         else "If an unverified account exists for that email, a verification link was written to the local development outbox."
     )
     return {"message": msg, "delivery_mode": delivery_mode}

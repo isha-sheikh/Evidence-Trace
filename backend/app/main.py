@@ -15,7 +15,7 @@ from app.core.config import get_settings
 from app.core.logging import logger
 from app.core.rate_limit import limit_api
 from app.core.security import decode_access_token
-from app.db.session import SessionLocal, engine, ensure_sqlite_migrations
+from app.db import session as db_session
 from app.services.audit_service import record_security_audit
 
 
@@ -24,7 +24,7 @@ async def lifespan(_app: FastAPI):
     settings = get_settings()
     # Create tables & apply safe additive migrations when running against SQLite dev/test; PostgreSQL uses backend/sql/
     if settings.DATABASE_URL.startswith("sqlite"):
-        ensure_sqlite_migrations(engine)
+        db_session.ensure_sqlite_migrations(db_session.engine)
     logger.info("EvidenceTrace backend initialized (env=%s, fabric_mode=%s)", settings.APP_ENV, settings.FABRIC_MODE)
     yield
 
@@ -74,7 +74,7 @@ def create_app() -> FastAPI:
                     actor_email = claims.get("email") or actor_email
                 except Exception:
                     pass
-            db = SessionLocal()
+            db = db_session.SessionLocal()
             try:
                 record_security_audit(
                     db,
@@ -104,7 +104,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health_check():
-        with engine.connect() as conn:
+        with db_session.engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return {
             "status": "ok",

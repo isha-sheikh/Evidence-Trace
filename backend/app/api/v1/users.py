@@ -11,7 +11,13 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.config import get_settings
-from app.core.permissions import PERMISSION_MATRIX, SYSTEM_ROLES, normalize_role
+from app.core.permissions import (
+    OPERATIONAL_ROLES,
+    PERMISSION_MATRIX,
+    ROLE_ADMIN,
+    SYSTEM_ROLES,
+    normalize_role,
+)
 from app.core.rate_limit import limit_auth
 from app.core.security import hash_password
 from app.db.models import (
@@ -28,12 +34,13 @@ from app.db.session import get_db
 from app.schemas.schemas import (
     AdminBootstrapRequest,
     AdminBootstrapResponse,
+    AdminRoleAssignRequest,
     AdminUserCreateRequest,
     AdminUserUpdateRequest,
     UserResponse,
 )
 from app.services.admin_bootstrap import AdminBootstrapError, promote_first_administrator
-from app.services.audit_service import record_security_audit
+from app.services.audit_service import create_notification, record_security_audit
 
 router = APIRouter(prefix="/users", tags=["Users & RBAC"])
 
@@ -63,6 +70,7 @@ def get_role_permission_matrix(
     role = normalize_role(current_user.role)
     return {
         "roles": list(SYSTEM_ROLES),
+        "operational_roles": list(OPERATIONAL_ROLES),
         "matrix": PERMISSION_MATRIX,
         "current_role": role,
         "current_permissions": PERMISSION_MATRIX.get(role, {}),
@@ -188,12 +196,40 @@ def admin_create_user(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
+    requested_role = payload.role.strip()
+    if requested_role == ROLE_ADMIN:
+        record_security_audit(
+            db,
+            event_type="ROLE_CHANGE_DENIED",
+            actor_email=admin.email,
+            user_id=admin.id,
+            entity_type="user",
+            outcome="DENIED",
+            request=request,
+            details={
+                "action": "CREATE_USER_ROLE_REJECTED",
+                "admin_user_id": admin.id,
+                "requested_role": requested_role,
+                "target_email": normalized_email,
+            },
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator role cannot be assigned through User Management.",
+        )
+    if requested_role not in OPERATIONAL_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Role must be one of: {', '.join(OPERATIONAL_ROLES)}.",
+        )
+
     user = User(
         email=normalized_email,
         full_name=payload.full_name.strip(),
         organization=payload.organization.strip(),
         badge_number=payload.badge_number.strip() if payload.badge_number else None,
-        role=normalize_role(payload.role),
+        role=requested_role,
         password_hash=pw_hash,
         is_active=True,
         is_verified=True,
@@ -215,6 +251,149 @@ def admin_create_user(
     return _serialize_user(user)
 
 
+def _apply_operational_role_assignment(
+    db: Session,
+    *,
+    admin: User,
+    target: User,
+    requested_role_raw: str,
+    request: Request,
+) -> tuple[bool, str, str]:
+    """Validate and apply an operational role change with notifications, audit logs, and token invalidation."""
+    requested_role = requested_role_raw.strip()
+    previous_role = normalize_role(target.role)
+
+    if requested_role == ROLE_ADMIN:
+        record_security_audit(
+            db,
+            event_type="ROLE_CHANGE_DENIED",
+            actor_email=admin.email,
+            user_id=admin.id,
+            entity_type="user",
+            entity_id=target.id,
+            outcome="DENIED",
+            request=request,
+            details={
+                "action": "ROLE_ASSIGNMENT_REJECTED",
+                "reason": "administrator_role_not_assignable",
+                "admin_user_id": admin.id,
+                "affected_user_id": target.id,
+                "previous_role": previous_role,
+                "requested_role": requested_role,
+            },
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator role cannot be assigned through operational user management.",
+        )
+
+    if target.id == admin.id or previous_role == ROLE_ADMIN:
+        record_security_audit(
+            db,
+            event_type="ROLE_CHANGE_DENIED",
+            actor_email=admin.email,
+            user_id=admin.id,
+            entity_type="user",
+            entity_id=target.id,
+            outcome="DENIED",
+            request=request,
+            details={
+                "action": "ROLE_ASSIGNMENT_REJECTED",
+                "reason": "protected_administrator_account",
+                "admin_user_id": admin.id,
+                "affected_user_id": target.id,
+                "previous_role": previous_role,
+                "requested_role": requested_role,
+            },
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Administrator accounts cannot have their role altered through operational role assignment.",
+        )
+
+    if requested_role not in OPERATIONAL_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid operational role. Permitted roles: {', '.join(OPERATIONAL_ROLES)}.",
+        )
+
+    if requested_role == previous_role:
+        return False, previous_role, requested_role
+
+    now = datetime.now(timezone.utc)
+    target.role = requested_role
+    target.tokens_valid_after = now
+    target.updated_at = now
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == target.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
+    changed_ts = now.strftime("%Y-%m-%d %H:%M:%S UTC")
+    create_notification(
+        db,
+        user_id=target.id,
+        title="Role Updated by Administrator",
+        message=(
+            f"An Administrator ({admin.full_name}) changed your role from {previous_role} "
+            f"to {requested_role} on {changed_ts}. Sign in or refresh your session to apply updated permissions."
+        ),
+        category="RBAC_ROLE_CHANGE",
+        link_path="/settings",
+        source_entity_type="user",
+        source_entity_id=target.id,
+        dedupe_key=f"role-chg:{target.id}:{requested_role}:{int(now.timestamp() * 1000000)}",
+    )
+    record_security_audit(
+        db,
+        event_type="USER_ROLE_ASSIGNED",
+        actor_email=admin.email,
+        user_id=admin.id,
+        entity_type="user",
+        entity_id=target.id,
+        outcome="SUCCESS",
+        request=request,
+        details={
+            "action": "ROLE_ASSIGNED",
+            "admin_user_id": admin.id,
+            "affected_user_id": target.id,
+            "affected_email": target.email,
+            "previous_role": previous_role,
+            "new_role": requested_role,
+            "timestamp": now.isoformat(),
+        },
+    )
+    return True, previous_role, requested_role
+
+
+@router.patch("/{user_id}/role", response_model=UserResponse)
+def admin_assign_operational_role(
+    user_id: str,
+    payload: AdminRoleAssignRequest,
+    request: Request,
+    admin: User = Depends(require_roles("Administrator")),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    """Assign one of the three operational roles (Police Officer, Forensic Investigator, Senior Investigator)."""
+    target = db.execute(select(User).where(User.id == user_id, User.is_deleted.is_(False))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    _apply_operational_role_assignment(
+        db,
+        admin=admin,
+        target=target,
+        requested_role_raw=payload.role,
+        request=request,
+    )
+    db.commit()
+    db.refresh(target)
+    return _serialize_user(target)
+
+
 @router.patch("/{user_id}", response_model=UserResponse)
 def admin_update_user(
     user_id: str,
@@ -227,21 +406,24 @@ def admin_update_user(
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    # Prevent administrators from self-demoting or locking themselves out accidentally
-    if target.id == admin.id and (payload.is_active is False or (payload.role and payload.role != "Administrator")):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Administrators cannot deactivate or demote themselves.")
+    # Prevent administrators from self-deactivating accidentally
+    if target.id == admin.id and payload.is_active is False:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Administrators cannot deactivate themselves.")
 
+    role_changed = False
     if payload.role is not None:
-        now = datetime.now(timezone.utc)
-        target.role = normalize_role(payload.role)
-        target.tokens_valid_after = now
-        db.execute(
-            update(RefreshToken)
-            .where(RefreshToken.user_id == target.id, RefreshToken.revoked_at.is_(None))
-            .values(revoked_at=now)
+        role_changed, _prev, _new = _apply_operational_role_assignment(
+            db,
+            admin=admin,
+            target=target,
+            requested_role_raw=payload.role,
+            request=request,
         )
+
+    other_changed = False
     if payload.is_active is not None:
         target.is_active = payload.is_active
+        other_changed = True
         if not payload.is_active:
             now = datetime.now(timezone.utc)
             target.tokens_valid_after = now
@@ -252,18 +434,20 @@ def admin_update_user(
             )
     if payload.is_verified is not None:
         target.is_verified = payload.is_verified
+        other_changed = True
 
-    target.updated_at = datetime.now(timezone.utc)
-    record_security_audit(
-        db,
-        event_type="ADMIN_USER_UPDATED",
-        actor_email=admin.email,
-        user_id=admin.id,
-        entity_type="user",
-        entity_id=target.id,
-        request=request,
-        details={"role": target.role, "is_active": target.is_active, "is_verified": target.is_verified},
-    )
+    if other_changed or not role_changed:
+        target.updated_at = datetime.now(timezone.utc)
+        record_security_audit(
+            db,
+            event_type="ADMIN_USER_UPDATED",
+            actor_email=admin.email,
+            user_id=admin.id,
+            entity_type="user",
+            entity_id=target.id,
+            request=request,
+            details={"role": normalize_role(target.role), "is_active": target.is_active, "is_verified": target.is_verified},
+        )
     db.commit()
     db.refresh(target)
     return _serialize_user(target)

@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
+import httpx
+
 from app.core.config import get_settings
 from app.core.logging import logger
 
@@ -22,12 +24,14 @@ class EmailDeliveryResult:
 
 
 class EmailDeliveryError(RuntimeError):
-    """Raised when SMTP email delivery is configured but fails."""
+    """Raised when configured email delivery fails."""
 
 
 class EmailService:
     def send_email(self, *, to_email: str, subject: str, body_text: str, metadata: dict | None = None) -> EmailDeliveryResult:
         settings = get_settings()
+        if settings.EMAIL_MODE == "resend":
+            return self._send_via_resend(to_email=to_email, subject=subject, body_text=body_text)
         if settings.EMAIL_MODE == "smtp":
             self._validate_smtp_settings()
             msg = EmailMessage()
@@ -100,3 +104,39 @@ class EmailService:
             raise EmailDeliveryError(
                 f"SMTP mode enabled but missing required configuration: {', '.join(missing)}."
             )
+
+    @staticmethod
+    def _send_via_resend(*, to_email: str, subject: str, body_text: str) -> EmailDeliveryResult:
+        settings = get_settings()
+        sender = (settings.RESEND_FROM_EMAIL or settings.SMTP_FROM_EMAIL or "").strip()
+        api_key = settings.RESEND_API_KEY.strip()
+        if not api_key or "CHANGE_ME" in api_key:
+            raise EmailDeliveryError("Resend mode enabled but RESEND_API_KEY is missing or placeholder.")
+        if not sender:
+            raise EmailDeliveryError("Resend mode enabled but RESEND_FROM_EMAIL is missing.")
+
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.post(
+                    "https://api.resend.com/emails",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "from": sender,
+                        "to": [to_email],
+                        "subject": subject,
+                        "text": body_text,
+                    },
+                )
+            if resp.status_code >= 400:
+                logger.error("Resend API error status=%s", resp.status_code)
+                raise EmailDeliveryError(f"Email delivery API rejected request (HTTP {resp.status_code}).")
+            logger.info("Email delivered via Resend HTTPS API")
+            return EmailDeliveryResult(delivered=True, mode="resend")
+        except EmailDeliveryError:
+            raise
+        except httpx.HTTPError as exc:
+            logger.error("Resend HTTPS delivery failed (%s)", type(exc).__name__)
+            raise EmailDeliveryError(f"HTTPS email delivery failed ({type(exc).__name__}).") from exc

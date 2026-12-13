@@ -156,9 +156,176 @@ def test_postgres_migration_order_and_rls_policy_fix():
         "004_phase1_roles_refresh_and_rls.sql",
         "005_phase3_workflow_and_rbac.sql",
         "006_phase4_theme_preference.sql",
+        "007_canonical_senior_investigator_role.sql",
     ]
     assert apply_migrations("", dry_run=True) == names
 
     sql_005 = (Path(__file__).resolve().parents[1] / "sql" / "005_phase3_workflow_and_rbac.sql").read_text(encoding="utf-8")
     assert "DROP POLICY IF EXISTS cases_select_policy ON cases;" in sql_005
     assert "CREATE POLICY cases_select_policy ON cases" in sql_005
+
+
+def test_resend_https_email_delivery_and_config_validation():
+    from app.services.email_service import EmailService
+
+    with pytest.raises(ValueError, match="RESEND_API_KEY"):
+        Settings(**_valid_prod_kwargs(EMAIL_MODE="resend", RESEND_API_KEY="", RESEND_FROM_EMAIL="noreply@example.org"))
+
+    prod_settings = Settings(
+        **_valid_prod_kwargs(
+            EMAIL_MODE="resend",
+            RESEND_API_KEY="re_test_key_placeholder",
+            RESEND_FROM_EMAIL="EvidenceTrace <onboarding@resend.dev>",
+        )
+    )
+    sent: dict = {}
+
+    def fake_post(url, headers=None, json=None):
+        sent["url"] = url
+        sent["headers"] = headers
+        sent["json"] = json
+        resp = MagicMock()
+        resp.status_code = 200
+        return resp
+
+    with (
+        patch("app.services.email_service.get_settings", return_value=prod_settings),
+        patch("app.services.email_service.httpx.Client") as mock_http_cls,
+    ):
+        http = MagicMock()
+        http.__enter__.return_value = http
+        http.post.side_effect = fake_post
+        mock_http_cls.return_value = http
+
+        res = EmailService().send_email(
+            to_email="investigator@example.org",
+            subject="Verify Account",
+            body_text="Verify link",
+        )
+        assert res.delivered is True
+        assert res.mode == "resend"
+        assert sent["url"] == "https://api.resend.com/emails"
+        assert sent["json"]["to"] == ["investigator@example.org"]
+
+
+def test_sqlite_to_postgres_migration_preserves_data_and_verifies_hashes(tmp_path: Path):
+    import hashlib
+    import sqlite3
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from sql.migrate_sqlite_to_postgres import TABLE_MIGRATION_ORDER, migrate_all
+
+    aes_key = os.urandom(32)
+    aes_b64 = base64.b64encode(aes_key).decode("ascii")
+    plaintext = b"%PDF-1.7\nforensic evidence stream"
+    sha256_hex = hashlib.sha256(plaintext).hexdigest()
+    nonce = os.urandom(12)
+    aad = b"case-uuid-1:EVD-2026-001"
+    ciphertext = AESGCM(aes_key).encrypt(nonce, plaintext, aad)
+    iv_b64 = base64.b64encode(nonce).decode("ascii")
+
+    vault_dir = tmp_path / "vault"
+    obj_key = "cases/case-uuid-1/EVD-2026-001/doc.pdf.enc"
+    enc_path = vault_dir / "evidencetrace-vault" / obj_key
+    enc_path.parent.mkdir(parents=True, exist_ok=True)
+    enc_path.write_bytes(ciphertext)
+
+    sqlite_file = tmp_path / "src.db"
+    sc = sqlite3.connect(sqlite_file)
+    for t in TABLE_MIGRATION_ORDER:
+        if t == "users":
+            sc.execute(
+                "CREATE TABLE users (id TEXT, email TEXT, full_name TEXT, role TEXT, password_hash TEXT, "
+                "is_active INTEGER, is_verified INTEGER, is_deleted INTEGER, onboarding_completed INTEGER, analytics_opt_in INTEGER)"
+            )
+            sc.execute(
+                "INSERT INTO users VALUES ('u-1','a@b.org','Analyst','Forensic Investigator','hash',1,1,0,1,1)"
+            )
+        elif t == "evidence_items":
+            sc.execute(
+                "CREATE TABLE evidence_items (id TEXT, evidence_code TEXT, case_id TEXT, sha256_hash TEXT, "
+                "minio_bucket TEXT, minio_object_key TEXT, encryption_iv_b64 TEXT, legal_hold INTEGER, created_at TEXT)"
+            )
+            sc.execute(
+                "INSERT INTO evidence_items VALUES (?,?,?,?,?,?,?,?,?)",
+                ("ev-1", "EVD-2026-001", "case-uuid-1", sha256_hex, "evidencetrace-vault", obj_key, iv_b64, 0, "2026-12-13T00:00:00Z"),
+            )
+        elif t == "case_documents":
+            sc.execute(
+                "CREATE TABLE case_documents (id TEXT, case_id TEXT, sha256_hash TEXT, minio_bucket TEXT, minio_object_key TEXT, encryption_iv_b64 TEXT)"
+            )
+        else:
+            sc.execute(f"CREATE TABLE \"{t}\" (id TEXT)")
+    sc.commit()
+    sc.close()
+
+    # Dry-run checks local vault integrity & SHA-256 without external connections
+    dry = migrate_all(sqlite_path=sqlite_file, vault_dir=vault_dir, postgres_url="", aes_key_b64=aes_b64, dry_run=True)
+    assert dry["dry_run"] is True
+    assert dry["checked_objects"] == 1
+    assert dry["decrypted_verified"] == 1
+
+    # Mock target Postgres & MinIO bucket and verify live migration path end-to-end
+    pg_tables: dict[str, list[tuple]] = {t: [] for t in TABLE_MIGRATION_ORDER}
+    stored_objects: dict[tuple[str, str], bytes] = {}
+
+    class FakePgCursor:
+        def __init__(self) -> None:
+            self._last_count = 0
+
+        def execute(self, sql: str, params=None) -> None:
+            if sql.startswith("INSERT INTO "):
+                tname = sql.split('"')[1]
+                pg_tables[tname].append(params)
+            elif sql.startswith("SELECT COUNT(*) FROM "):
+                tname = sql.split('"')[1]
+                self._last_count = len(pg_tables[tname])
+
+        def fetchone(self):
+            return (self._last_count,)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class FakePgConn:
+        def cursor(self):
+            return FakePgCursor()
+
+        def commit(self) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class FakeMinioBucket:
+        def bucket_exists(self, _b):
+            return True
+
+        def put_object(self, bucket, key, stream, length, content_type):
+            stored_objects[(bucket, key)] = stream.read()
+
+        def get_object(self, bucket, key):
+            resp = MagicMock()
+            resp.read.return_value = stored_objects[(bucket, key)]
+            return resp
+
+    with patch("psycopg.connect", return_value=FakePgConn()):
+        res = migrate_all(
+            sqlite_path=sqlite_file,
+            vault_dir=vault_dir,
+            postgres_url="postgresql://postgres:pass@db.neon.tech:5432/neondb?sslmode=require",
+            minio_client=FakeMinioBucket(),
+            aes_key_b64=aes_b64,
+            dry_run=False,
+        )
+
+    assert res["dry_run"] is False
+    assert res["postgres_counts"]["users"] == 1
+    assert res["postgres_counts"]["evidence_items"] == 1
+    assert res["uploaded_objects"] == 1
+    assert res["verified_remote_objects"] == 1

@@ -7,29 +7,42 @@ from typing import Final, Literal
 RoleName = Literal[
     "Police Officer",
     "Forensic Investigator",
-    "Senior Investigator / Supervisor",
+    "Senior Investigator",
     "Administrator",
+]
+
+OperationalRoleName = Literal[
+    "Police Officer",
+    "Forensic Investigator",
+    "Senior Investigator",
 ]
 
 SYSTEM_ROLES: Final[tuple[RoleName, ...]] = (
     "Police Officer",
     "Forensic Investigator",
-    "Senior Investigator / Supervisor",
+    "Senior Investigator",
     "Administrator",
+)
+
+OPERATIONAL_ROLES: Final[tuple[OperationalRoleName, ...]] = (
+    "Police Officer",
+    "Forensic Investigator",
+    "Senior Investigator",
 )
 
 ROLE_ALIASES: Final[dict[str, RoleName]] = {
     "Investigator": "Forensic Investigator",
-    "Verifier": "Senior Investigator / Supervisor",
+    "Verifier": "Senior Investigator",
+    "Senior Investigator / Supervisor": "Senior Investigator",
     "Police Officer": "Police Officer",
     "Forensic Investigator": "Forensic Investigator",
-    "Senior Investigator / Supervisor": "Senior Investigator / Supervisor",
+    "Senior Investigator": "Senior Investigator",
     "Administrator": "Administrator",
 }
 
 ROLE_POLICE_OFFICER: Final[RoleName] = "Police Officer"
 ROLE_FORENSIC_INVESTIGATOR: Final[RoleName] = "Forensic Investigator"
-ROLE_SUPERVISOR: Final[RoleName] = "Senior Investigator / Supervisor"
+ROLE_SUPERVISOR: Final[RoleName] = "Senior Investigator"
 ROLE_ADMIN: Final[RoleName] = "Administrator"
 
 # Backend enforcement groups (authoritative server-side RBAC)
