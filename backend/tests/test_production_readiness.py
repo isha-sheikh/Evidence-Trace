@@ -477,3 +477,85 @@ def test_production_cors_500_headers_docs_disabled_and_login_flow(tmp_path: Path
         assert err_res.headers.get("x-content-type-options") == "nosniff"
 
     get_settings.cache_clear()
+
+
+def test_postgres_jsonb_dialect_compilation_and_safe_db_error_logging(client):
+    from sqlalchemy import insert, select
+    from sqlalchemy.dialects import postgresql, sqlite
+    from sqlalchemy.exc import ProgrammingError
+    from starlette.requests import Request
+    from app.db.models import AccessAuditLog, BlockchainTransaction, SecurityAuditLog, TelemetryEvent
+    from app.db import session as db_session
+    from app.main import _log_unhandled_exception
+
+    pg_dialect = postgresql.dialect(driver="psycopg")
+    sqlite_dialect = sqlite.dialect()
+
+    affected = [
+        (AccessAuditLog, AccessAuditLog.metadata_json, "metadata_json"),
+        (BlockchainTransaction, BlockchainTransaction.payload_json, "payload_json"),
+        (TelemetryEvent, TelemetryEvent.metadata_json, "metadata_json"),
+        (SecurityAuditLog, SecurityAuditLog.details_json, "details_json"),
+    ]
+    for model_cls, _col_attr, col_name in affected:
+        model_attr_type = model_cls.__table__.c[col_name].type
+        assert model_attr_type.compile(dialect=pg_dialect) == "JSONB"
+        assert model_attr_type.compile(dialect=sqlite_dialect) == "JSON"
+
+        stmt_sql = str(insert(model_cls).compile(dialect=pg_dialect))
+        assert f"%({col_name})s::JSONB" in stmt_sql
+        assert f"%({col_name})s::JSON)" not in stmt_sql
+        assert f"%({col_name})s::JSON," not in stmt_sql
+
+    # SQLite runtime compatibility remains intact for telemetry & security audit logging
+    tel_res = client.post(
+        "/api/v1/telemetry",
+        json={"category": "analytics", "event_name": "page_view", "route": "/login", "metadata": {"source": "test"}},
+    )
+    assert tel_res.status_code == 202
+    assert tel_res.json() == {"accepted": True}
+
+    bad_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "nonexistent.jsonb.check@example.org", "password": "InvalidPassword123!"},
+    )
+    assert bad_login.status_code == 401
+    with db_session.SessionLocal() as db:
+        tel_rows = db.execute(select(TelemetryEvent)).scalars().all()
+        audit_rows = db.execute(select(SecurityAuditLog)).scalars().all()
+        assert len(tel_rows) == 1
+        assert tel_rows[0].metadata_json == {"source": "test"}
+        assert len(audit_rows) == 1
+        assert audit_rows[0].details_json == {"reason": "account_not_found"}
+
+    # Safe DBAPIError logging records SQLSTATE + redacted diagnostic without leaking secrets or SQL params
+    class FakePgError(Exception):
+        sqlstate = "42804"
+
+        def __str__(self) -> str:
+            return (
+                'column "details_json" is of type jsonb but expression is of type json '
+                'at postgresql://neondb_owner:SuperSecretPass@ep-host.neon.tech/neondb '
+                'token=secret-jwt-value'
+            )
+
+    db_err = ProgrammingError(
+        "INSERT INTO security_audit_logs VALUES (:secret_param)",
+        {"secret_param": "TopSecretParamValue123!"},
+        FakePgError(),
+    )
+    req = Request({"type": "http", "method": "POST", "path": "/api/v1/auth/login", "headers": []})
+    logged_records: list[str] = []
+
+    with patch("app.main.logger.error", side_effect=lambda msg, *args: logged_records.append(msg % args)):
+        _log_unhandled_exception(req, db_err)
+
+    assert len(logged_records) == 1
+    log_line = logged_records[0]
+    assert "ProgrammingError" in log_line
+    assert "sqlstate=42804" in log_line
+    assert 'column "details_json" is of type jsonb' in log_line
+    assert "SuperSecretPass" not in log_line
+    assert "neondb_owner" not in log_line
+    assert "TopSecretParamValue123!" not in log_line
+    assert "secret-jwt-value" not in log_line

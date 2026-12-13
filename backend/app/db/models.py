@@ -18,9 +18,13 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+
+
+JSON_B = JSON().with_variant(JSONB(), "postgresql")
 
 
 class StrUUID(TypeDecorator):
@@ -272,7 +276,7 @@ class AccessAuditLog(Base):
     action: Mapped[str] = mapped_column(String(24), nullable=False, index=True)  # VIEW|DOWNLOAD|DERIVE|TRANSFER|EXPORT
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    metadata_json: Mapped[dict] = mapped_column(JSON_B, nullable=False, default=dict)
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -313,7 +317,7 @@ class BlockchainTransaction(Base):
     channel_name: Mapped[str] = mapped_column(String(64), nullable=False, default="evidencechannel")
     chaincode_name: Mapped[str] = mapped_column(String(64), nullable=False, default="evidencetrace")
     mode: Mapped[str] = mapped_column(String(24), nullable=False)  # fabric | simulation
-    payload_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    payload_json: Mapped[dict] = mapped_column(JSON_B, nullable=False)
     signature: Mapped[str] = mapped_column(String(256), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
@@ -328,7 +332,7 @@ class TelemetryEvent(Base):
     category: Mapped[str] = mapped_column(String(32), nullable=False)  # analytics | error
     event_name: Mapped[str] = mapped_column(String(128), nullable=False)
     route: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    metadata_json: Mapped[dict] = mapped_column(JSON_B, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
@@ -344,7 +348,7 @@ class SecurityAuditLog(Base):
     outcome: Mapped[str] = mapped_column(String(24), nullable=False, default="SUCCESS")  # SUCCESS | FAILURE | DENIED
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    details_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    details_json: Mapped[dict] = mapped_column(JSON_B, nullable=False, default=dict)
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
