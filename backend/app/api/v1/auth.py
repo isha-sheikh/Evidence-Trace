@@ -87,7 +87,7 @@ def _issue_refresh_cookie(
         value=raw_refresh,
         httponly=True,
         secure=settings.APP_ENV == "production",
-        samesite="lax",
+        samesite=settings.COOKIE_SAMESITE,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
         path="/api/v1/auth",
     )
@@ -95,7 +95,14 @@ def _issue_refresh_cookie(
 
 
 def _clear_refresh_cookie(response: Response) -> None:
-    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/v1/auth")
+    settings = get_settings()
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path="/api/v1/auth",
+        httponly=True,
+        secure=settings.APP_ENV == "production",
+        samesite=settings.COOKIE_SAMESITE,
+    )
 
 
 def _revoke_user_refresh_tokens(db: Session, user_id: str, now: datetime) -> None:

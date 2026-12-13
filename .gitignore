@@ -31,3 +31,11 @@ backups/*.sql.enc
 # IDE
 .vscode/
 .idea/
+
+# Vercel
+.vercel/
+
+.vercel
+.env*
+!.env.example
+!.env.production.example

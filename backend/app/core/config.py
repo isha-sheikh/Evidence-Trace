@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
     EMAIL_VERIFY_TOKEN_EXPIRE_HOURS: int = 24
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
 
@@ -89,6 +90,7 @@ class Settings(BaseSettings):
     MINIO_ACCESS_KEY: str = ""
     MINIO_SECRET_KEY: str = ""
     MINIO_BUCKET_NAME: str = "evidencetrace-vault"
+    MINIO_REGION: str = ""
     MINIO_SECURE: bool = False
     LOCAL_VAULT_DIR: str = "./local_vault"
     MAX_UPLOAD_SIZE_BYTES: int = 50 * 1024 * 1024  # 50 MiB
@@ -116,6 +118,31 @@ class Settings(BaseSettings):
     AUTH_RATE_LIMIT_PER_MINUTE: int = 15
     UPLOAD_RATE_LIMIT_PER_MINUTE: int = 30
 
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, v: str) -> str:
+        url = str(v).strip()
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg://" + url[len("postgres://"):]
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg://" + url[len("postgresql://"):]
+        return url
+
+    @field_validator("COOKIE_SAMESITE", mode="before")
+    @classmethod
+    def normalize_cookie_samesite(cls, v: str) -> str:
+        return str(v).strip().lower()
+
+    @field_validator("MINIO_ENDPOINT")
+    @classmethod
+    def validate_minio_endpoint(cls, v: str) -> str:
+        cleaned = v.strip().rstrip("/")
+        if cleaned.startswith(("http://", "https://")):
+            raise ValueError(
+                "MINIO_ENDPOINT must be host[:port] without http:// or https:// scheme (use MINIO_SECURE instead)."
+            )
+        return cleaned
+
     @field_validator("ALLOWED_ORIGINS")
     @classmethod
     def validate_origins(cls, v: str) -> str:
@@ -123,7 +150,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
 
     @property
     def aes_master_key(self) -> bytes:
@@ -136,6 +163,9 @@ class Settings(BaseSettings):
     def enforce_production_security(self) -> "Settings":
         # Validate AES key even in dev/test
         _ = self.aes_master_key
+
+        if self.COOKIE_SAMESITE == "none" and self.APP_ENV != "production":
+            raise ValueError("COOKIE_SAMESITE=none requires APP_ENV=production so Secure cookies are enforced.")
 
         if self.APP_ENV == "production":
             if "CHANGE_ME" in self.JWT_SECRET_KEY or len(self.JWT_SECRET_KEY) < 32:

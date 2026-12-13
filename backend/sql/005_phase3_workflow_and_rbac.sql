@@ -30,7 +30,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_pending_approval
 
 -- Update case visibility RLS so REJECTED case assignments immediately lose case read access
 DROP POLICY IF EXISTS case_select_policy ON cases;
-CREATE POLICY case_select_policy ON cases
+DROP POLICY IF EXISTS cases_select_policy ON cases;
+CREATE POLICY cases_select_policy ON cases
     FOR SELECT
     USING (
         app_user_role() IN ('Administrator', 'Senior Investigator / Supervisor')

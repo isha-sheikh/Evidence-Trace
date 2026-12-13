@@ -1,0 +1,11 @@
+backend/
+fabric/
+docs/
+.agents/
+.tmp_live_probe/
+docker-compose.yml
+*.md
+.env
+.env.*
+frontend/node_modules/
+frontend/dist/

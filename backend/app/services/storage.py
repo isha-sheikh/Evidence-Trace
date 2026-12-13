@@ -221,6 +221,7 @@ class EvidenceStorageService:
                 access_key=self.settings.MINIO_ACCESS_KEY,
                 secret_key=self.settings.MINIO_SECRET_KEY,
                 secure=self.settings.MINIO_SECURE,
+                region=self.settings.MINIO_REGION.strip() or None,
             )
         bucket = self.settings.MINIO_BUCKET_NAME
         if not self._minio_client.bucket_exists(bucket):
