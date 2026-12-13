@@ -49,7 +49,7 @@ function ProtectedRoute({
   const location = useLocation();
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#050a14] flex items-center justify-center">
+      <div className="min-h-screen et-ribbed-workspace flex items-center justify-center">
         <LoadingState message="Validating session..." />
       </div>
     );

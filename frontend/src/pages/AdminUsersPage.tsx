@@ -133,9 +133,9 @@ export function AdminUsersPage() {
         <button
           type="button"
           onClick={() => setShowCreate((s) => !s)}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#172C4B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#243E60] dark:bg-white dark:text-[#14243D]"
         >
-          <UserPlus className="h-4 w-4" />
+          <UserPlus className="h-4 w-4 text-[#B99A63] dark:text-[#172C4B]" />
           {showCreate ? "Hide Provision Form" : "Provision User"}
         </button>
       }
@@ -145,8 +145,8 @@ export function AdminUsersPage() {
 
       {showCreate && (
         <Card glow>
-          <h2 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-            <UserPlus className="h-4 w-4 text-cyan-400" /> Provision Verified Personnel Account
+          <h2 className="text-sm font-semibold text-[#171717] dark:text-white mb-4 flex items-center gap-2">
+            <UserPlus className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" /> Provision Verified Personnel Account
           </h2>
           <form onSubmit={handleCreateUser} className="grid gap-3 sm:grid-cols-3">
             <input
@@ -156,7 +156,7 @@ export function AdminUsersPage() {
               value={newUser.full_name}
               onChange={(e) => setNewUser({ ...newUser, full_name: e.target.value })}
               placeholder="Full Name"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
             />
             <input
               type="email"
@@ -164,12 +164,12 @@ export function AdminUsersPage() {
               value={newUser.email}
               onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
               placeholder="Work Email"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
             />
             <select
               value={newUser.role}
               onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-cyan-200"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs font-medium text-[#171717]"
             >
               {ALL_ROLES.map((r) => (
                 <option key={r} value={r}>
@@ -183,14 +183,14 @@ export function AdminUsersPage() {
               value={newUser.organization}
               onChange={(e) => setNewUser({ ...newUser, organization: e.target.value })}
               placeholder="Organization"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
             />
             <input
               type="text"
               value={newUser.badge_number}
               onChange={(e) => setNewUser({ ...newUser, badge_number: e.target.value })}
               placeholder="Badge # (optional)"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
             />
             <input
               type="password"
@@ -199,12 +199,12 @@ export function AdminUsersPage() {
               value={newUser.password}
               onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
               placeholder="Strong Password (10+ chars, Aa1!)"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
             />
             <div className="sm:col-span-3 flex justify-end">
               <button
                 type="submit"
-                className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                className="cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60]"
               >
                 Create Account
               </button>
@@ -219,52 +219,52 @@ export function AdminUsersPage() {
         <div className="space-y-6">
           {overview && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-3.5 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <Card>
-                  <div className="text-xs text-slate-400">Total Users</div>
-                  <div className="mt-1 text-2xl font-bold text-white">{overview.total_users}</div>
-                  <div className="mt-1 text-[11px] text-emerald-300">
+                  <div className="text-xs font-medium text-[#333333] dark:text-[#C6D0DB]">Total Users</div>
+                  <div className="mt-1 text-2xl font-bold text-[#171717] dark:text-white">{overview.total_users}</div>
+                  <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-300">
                     {overview.active_users} active / {overview.inactive_users} inactive
                   </div>
                 </Card>
                 <Card>
-                  <div className="text-xs text-slate-400">Pending Approvals</div>
-                  <div className="mt-1 text-2xl font-bold text-amber-300">{overview.pending_approvals_count}</div>
-                  <Link to="/notifications" className="mt-1 inline-block text-[11px] text-cyan-400 hover:underline">
+                  <div className="text-xs font-medium text-[#333333] dark:text-[#C6D0DB]">Pending Approvals</div>
+                  <div className="mt-1 text-2xl font-bold text-[#7A5E2E] dark:text-[#B99A63]">{overview.pending_approvals_count}</div>
+                  <Link to="/notifications" className="mt-1 inline-block text-[11px] font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">
                     Review queue →
                   </Link>
                 </Card>
                 <Card>
-                  <div className="text-xs text-slate-400">Pending Custody Transfers</div>
-                  <div className="mt-1 text-2xl font-bold text-cyan-300">{overview.pending_custody_count}</div>
-                  <Link to="/custody" className="mt-1 inline-block text-[11px] text-cyan-400 hover:underline">
+                  <div className="text-xs font-medium text-[#333333] dark:text-[#C6D0DB]">Pending Custody Transfers</div>
+                  <div className="mt-1 text-2xl font-bold text-[#171717] dark:text-[#EAF0F6]">{overview.pending_custody_count}</div>
+                  <Link to="/custody" className="mt-1 inline-block text-[11px] font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">
                     Inspect transfers →
                   </Link>
                 </Card>
                 <Card>
-                  <div className="text-xs text-slate-400">Security Alerts</div>
-                  <div className="mt-1 text-2xl font-bold text-rose-300">{overview.security_alerts_count}</div>
-                  <div className="mt-1 text-[11px] text-slate-400">
+                  <div className="text-xs font-medium text-[#333333] dark:text-[#C6D0DB]">Security Alerts</div>
+                  <div className="mt-1 text-2xl font-bold text-rose-700 dark:text-rose-300">{overview.security_alerts_count}</div>
+                  <div className="mt-1 text-[11px] text-[#404040] dark:text-[#CBD5E1]">
                     {overview.security_audit_count} sec / {overview.access_audit_count} access logs
                   </div>
                 </Card>
                 <Card>
-                  <div className="text-xs text-slate-400">Integrity Failures</div>
-                  <div className="mt-1 text-2xl font-bold text-rose-300">{overview.integrity_mismatch_count}</div>
-                  <Link to="/verify" className="mt-1 inline-block text-[11px] text-cyan-400 hover:underline">
+                  <div className="text-xs font-medium text-[#333333] dark:text-[#C6D0DB]">Integrity Failures</div>
+                  <div className="mt-1 text-2xl font-bold text-rose-700 dark:text-rose-300">{overview.integrity_mismatch_count}</div>
+                  <Link to="/verify" className="mt-1 inline-block text-[11px] font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">
                     Verify vault →
                   </Link>
                 </Card>
               </div>
 
               <Card>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#333333] dark:text-[#C6D0DB] mb-3">
                   Registered Personnel Grouped by 4 System Roles
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
                   {ALL_ROLES.map((role) => (
-                    <div key={role} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3.5 py-2.5 flex items-center justify-between">
-                      <span className="text-slate-200 font-medium">{role}</span>
+                    <div key={role} className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3.5 py-2.5 flex items-center justify-between">
+                      <span className="text-[#171717] dark:text-white font-medium">{role}</span>
                       <Badge variant="cyan">{overview.users_by_role[role] ?? 0}</Badge>
                     </div>
                   ))}
@@ -273,78 +273,128 @@ export function AdminUsersPage() {
             </>
           )}
 
-          <Card className="overflow-x-auto p-0">
-            <div className="flex items-center gap-2 border-b border-slate-800 px-5 py-3.5 text-sm font-semibold text-white">
-              <Users className="h-4 w-4 text-cyan-400" /> Registered Accounts ({users.length})
+          <Card className="p-0 overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-[#C6D0DB] dark:border-[#9CB6D0]/20 px-4 sm:px-5 py-3.5 text-sm font-semibold text-[#171717] dark:text-white">
+              <Users className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" /> Registered Accounts ({users.length})
             </div>
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/70 text-slate-400 uppercase">
-                <tr>
-                  <th className="px-4 py-3">Analyst / Officer</th>
-                  <th className="px-4 py-3">Organization &amp; Badge</th>
-                  <th className="px-4 py-3">System Role</th>
-                  <th className="px-4 py-3">Verified</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Created</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-white">{u.full_name}</div>
-                      <div className="text-slate-400">{u.email}</div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-300">
-                      {u.organization} {u.badge_number ? `• ${u.badge_number}` : ""}
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={u.role}
-                        onChange={(e) => void updateUser(u.id, { role: e.target.value as UserRole })}
-                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-cyan-200"
-                      >
-                        {ALL_ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => void updateUser(u.id, { is_verified: !u.is_verified })}
-                        className="cursor-pointer"
-                      >
-                        <Badge variant={u.is_verified ? "emerald" : "amber"}>
-                          {u.is_verified ? "Verified" : "Pending"}
-                        </Badge>
-                      </button>
-                    </td>
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => void updateUser(u.id, { is_active: !u.is_active })}
-                        className="cursor-pointer"
-                      >
-                        <Badge variant={u.is_active ? "cyan" : "red"}>
-                          {u.is_active ? "Active" : "Suspended"}
-                        </Badge>
-                      </button>
-                    </td>
-                    <td className="px-4 py-3 text-slate-400 whitespace-nowrap">{formatDateTime(u.created_at)}</td>
+            <div className="md:hidden divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+              {users.map((u) => (
+                <div key={`m-user-${u.id}`} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#171717] dark:text-white break-words">{u.full_name}</div>
+                      <div className="text-[#333333] dark:text-[#C6D0DB] break-all">{u.email}</div>
+                      <div className="text-[11px] text-[#404040] dark:text-[#C6D0DB] mt-0.5 break-words">
+                        {u.organization} {u.badge_number ? `• ${u.badge_number}` : ""}
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(u.created_at)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <select
+                      aria-label={`Role for ${u.email}`}
+                      value={u.role}
+                      onChange={(e) => void updateUser(u.id, { role: e.target.value as UserRole })}
+                      className="et-input w-full sm:w-auto min-w-0 rounded border border-[#C6D0DB] bg-[#F6F8FB] px-2.5 py-1.5 text-xs font-medium text-[#171717]"
+                    >
+                      {ALL_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void updateUser(u.id, { is_verified: !u.is_verified })}
+                      className="cursor-pointer"
+                    >
+                      <Badge variant={u.is_verified ? "emerald" : "amber"}>
+                        {u.is_verified ? "Verified" : "Pending"}
+                      </Badge>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void updateUser(u.id, { is_active: !u.is_active })}
+                      className="cursor-pointer"
+                    >
+                      <Badge variant={u.is_active ? "cyan" : "red"}>
+                        {u.is_active ? "Active" : "Suspended"}
+                      </Badge>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="et-table-head border-b border-[#C6D0DB] bg-[#EAF0F6] text-[#171717] uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Analyst / Officer</th>
+                    <th className="px-4 py-3">Organization &amp; Badge</th>
+                    <th className="px-4 py-3">System Role</th>
+                    <th className="px-4 py-3">Verified</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Created</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+                  {users.map((u) => (
+                    <tr key={u.id} className="hover:bg-[#F6F8FB] dark:hover:bg-white/5">
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-[#171717] dark:text-white">{u.full_name}</div>
+                        <div className="text-[#404040] dark:text-[#C6D0DB]">{u.email}</div>
+                      </td>
+                      <td className="px-4 py-3 text-[#262626] dark:text-[#C6D0DB]">
+                        {u.organization} {u.badge_number ? `• ${u.badge_number}` : ""}
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={u.role}
+                          onChange={(e) => void updateUser(u.id, { role: e.target.value as UserRole })}
+                          className="et-input rounded border border-[#C6D0DB] bg-[#F6F8FB] px-2 py-1 text-xs font-medium text-[#171717]"
+                        >
+                          {ALL_ROLES.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => void updateUser(u.id, { is_verified: !u.is_verified })}
+                          className="cursor-pointer"
+                        >
+                          <Badge variant={u.is_verified ? "emerald" : "amber"}>
+                            {u.is_verified ? "Verified" : "Pending"}
+                          </Badge>
+                        </button>
+                      </td>
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => void updateUser(u.id, { is_active: !u.is_active })}
+                          className="cursor-pointer"
+                        >
+                          <Badge variant={u.is_active ? "cyan" : "red"}>
+                            {u.is_active ? "Active" : "Suspended"}
+                          </Badge>
+                        </button>
+                      </td>
+                      <td className="px-4 py-3 text-[#404040] dark:text-[#CBD5E1] whitespace-nowrap">{formatDateTime(u.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <ShieldAlert className="h-4 w-4 text-rose-400" />
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 text-rose-700 dark:text-rose-400" />
                   Security Alerts &amp; Denied Actions ({alertEvents.length})
                 </h2>
                 <Badge variant={alertEvents.length > 0 ? "red" : "emerald"}>
@@ -352,18 +402,18 @@ export function AdminUsersPage() {
                 </Badge>
               </div>
               {securityEvents.length === 0 ? (
-                <p className="text-xs text-slate-400">No security audit records available.</p>
+                <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">No security audit records available.</p>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto text-xs">
                   {securityEvents.map((s) => (
-                    <div key={s.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
-                      <div>
-                        <span className="font-mono text-cyan-300">{s.event_type}</span>{" "}
-                        <span className="text-slate-400">• {s.actor_email}</span>
+                    <div key={s.id} className="et-surface flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2">
+                      <div className="min-w-0">
+                        <span className="font-mono font-semibold text-[#202020] dark:text-[#9CB6D0] break-all">{s.event_type}</span>{" "}
+                        <span className="text-[#404040] dark:text-[#C6D0DB] break-all">• {s.actor_email}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge variant={s.outcome === "SUCCESS" ? "emerald" : "red"}>{s.outcome}</Badge>
-                        <span className="text-[11px] text-slate-500">{formatDateTime(s.created_at)}</span>
+                        <span className="text-[11px] text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(s.created_at)}</span>
                       </div>
                     </div>
                   ))}
@@ -373,8 +423,8 @@ export function AdminUsersPage() {
 
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-amber-400" />
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-[#7A5E2E] dark:text-[#B99A63]" />
                   Integrity Verification Mismatches ({integrityMismatches.length})
                 </h2>
                 <Badge variant={integrityMismatches.length > 0 ? "red" : "emerald"}>
@@ -382,19 +432,19 @@ export function AdminUsersPage() {
                 </Badge>
               </div>
               {integrityMismatches.length === 0 ? (
-                <p className="text-xs text-slate-400">No SHA-256 verification mismatches detected.</p>
+                <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">No SHA-256 verification mismatches detected.</p>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto text-xs">
                   {integrityMismatches.map((v) => (
-                    <div key={v.id} className="rounded-lg border border-rose-500/35 bg-rose-950/20 px-3 py-2 space-y-0.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-semibold text-rose-300">{v.evidence_code || v.evidence_id}</span>
-                        <span className="text-[11px] text-slate-400">{formatDateTime(v.created_at)}</span>
+                    <div key={v.id} className="rounded-lg border border-rose-300 bg-rose-50 dark:border-rose-500/35 dark:bg-rose-950/30 px-3 py-2 space-y-0.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-rose-900 dark:text-rose-200">{v.evidence_code || v.evidence_id}</span>
+                        <span className="text-[11px] text-[#404040] dark:text-[#C6D0DB]">{formatDateTime(v.created_at)}</span>
                       </div>
-                      <div className="text-slate-300">
+                      <div className="text-[#171717] dark:text-white break-all">
                         File: {v.uploaded_filename} • By: {v.verified_by_name || v.verified_by_id}
                       </div>
-                      <div className="font-mono text-[11px] text-rose-200">
+                      <div className="font-mono text-[11px] text-rose-800 dark:text-rose-200 break-all">
                         Computed: {v.computed_sha256.slice(0, 20)}… ≠ {v.registered_sha256.slice(0, 20)}…
                       </div>
                     </div>
@@ -407,22 +457,22 @@ export function AdminUsersPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <ClipboardCheck className="h-4 w-4 text-amber-400" />
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                  <ClipboardCheck className="h-4 w-4 text-[#7A5E2E] dark:text-[#B99A63]" />
                   Pending Approval Requests ({pendingApprovals.length})
                 </h2>
-                <Link to="/notifications" className="text-xs text-cyan-400 hover:underline">Open Workflow →</Link>
+                <Link to="/notifications" className="text-xs font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">Open Workflow →</Link>
               </div>
               {pendingApprovals.length === 0 ? (
-                <p className="text-xs text-slate-400">No pending approval requests.</p>
+                <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">No pending approval requests.</p>
               ) : (
                 <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
                   {pendingApprovals.map((a) => (
-                    <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 flex items-center justify-between gap-2">
+                    <div key={a.id} className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 flex items-center justify-between gap-2">
                       <div>
-                        <span className="font-mono text-teal-300">{a.request_type}</span>{" "}
-                        <span className="text-slate-300">• {a.entity_label || a.entity_id.slice(0, 8)}</span>
-                        <div className="text-[11px] text-slate-400">By {a.requested_by_name || a.requested_by_id}</div>
+                        <span className="font-mono font-semibold text-[#202020] dark:text-[#9CB6D0]">{a.request_type}</span>{" "}
+                        <span className="text-[#333333] dark:text-[#C6D0DB]">• {a.entity_label || a.entity_id.slice(0, 8)}</span>
+                        <div className="text-[11px] text-[#404040] dark:text-[#CBD5E1]">By {a.requested_by_name || a.requested_by_id}</div>
                       </div>
                       <Badge variant="amber">{a.status}</Badge>
                     </div>
@@ -433,23 +483,23 @@ export function AdminUsersPage() {
 
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <ArrowRightLeft className="h-4 w-4 text-cyan-400" />
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                  <ArrowRightLeft className="h-4 w-4 text-[#171717] dark:text-[#9CB6D0]" />
                   Pending Custody Transfers ({overview?.pending_custody_count ?? 0})
                 </h2>
-                <Link to="/custody" className="text-xs text-cyan-400 hover:underline">Manage Custody →</Link>
+                <Link to="/custody" className="text-xs font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">Manage Custody →</Link>
               </div>
               {!overview || overview.pending_custody.length === 0 ? (
-                <p className="text-xs text-slate-400">No custody transfers currently awaiting receiver acknowledgement.</p>
+                <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">No custody transfers currently awaiting receiver acknowledgement.</p>
               ) : (
                 <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
                   {overview.pending_custody.map((c) => (
-                    <div key={c.id} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
+                    <div key={c.id} className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-cyan-300">{c.evidence_code}</span>
-                        <span className="text-[11px] text-slate-400">{formatDateTime(c.created_at)}</span>
+                        <span className="font-mono font-semibold text-[#202020] dark:text-[#9CB6D0]">{c.evidence_code}</span>
+                        <span className="text-[11px] text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(c.created_at)}</span>
                       </div>
-                      <div className="text-slate-300">{c.sender_name} → {c.receiver_name} ({c.location})</div>
+                      <div className="text-[#171717] dark:text-white">{c.sender_name} → {c.receiver_name} ({c.location})</div>
                     </div>
                   ))}
                 </div>
@@ -459,32 +509,32 @@ export function AdminUsersPage() {
 
           {sysConfig && sysHealth && (
             <Card className="space-y-3">
-              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Server className="h-4 w-4 text-teal-400" />
+              <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                <Server className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" />
                 System Health &amp; Redacted Security Configuration
               </h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-                  <div className="text-slate-400">Environment &amp; DB</div>
-                  <div className="mt-1 font-mono text-white">
+                <div className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-3">
+                  <div className="text-[#404040] dark:text-[#CBD5E1]">Environment &amp; DB</div>
+                  <div className="mt-1 font-mono font-semibold text-[#171717] dark:text-white">
                     {sysConfig.app_env} • {sysHealth.database.dialect} ({sysHealth.database.connected ? "OK" : "ERR"})
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-                  <div className="text-slate-400">Storage &amp; Crypto</div>
-                  <div className="mt-1 font-mono text-teal-300">
+                <div className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-3">
+                  <div className="text-[#404040] dark:text-[#CBD5E1]">Storage &amp; Crypto</div>
+                  <div className="mt-1 font-mono font-semibold text-[#171717] dark:text-[#EAF0F6]">
                     {sysConfig.storage_backend} • {sysHealth.cryptography.file_encryption}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-                  <div className="text-slate-400">Blockchain Mode</div>
-                  <div className="mt-1 font-mono text-cyan-300">
+                <div className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-3">
+                  <div className="text-[#404040] dark:text-[#CBD5E1]">Blockchain Mode</div>
+                  <div className="mt-1 font-mono font-semibold text-[#171717] dark:text-[#B99A63]">
                     {sysConfig.fabric_mode} ({sysConfig.fabric_channel_name})
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-                  <div className="text-slate-400">Keys &amp; Email Mode</div>
-                  <div className="mt-1 font-mono text-emerald-300">
+                <div className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-3">
+                  <div className="text-[#404040] dark:text-[#CBD5E1]">Keys &amp; Email Mode</div>
+                  <div className="mt-1 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                     JWT/AES/HMAC: {sysConfig.secrets_configured.jwt_secret && sysConfig.secrets_configured.aes_256_key ? "Configured" : "Check"} • {sysConfig.email_mode}
                   </div>
                 </div>
@@ -493,34 +543,41 @@ export function AdminUsersPage() {
           )}
 
           {permMatrix && (
-            <Card className="overflow-x-auto p-0">
-              <div className="flex items-center gap-2 border-b border-slate-800 px-5 py-3.5 text-sm font-semibold text-white">
-                <ShieldCheck className="h-4 w-4 text-teal-400" /> Enforced 4-Role Permission Matrix
+            <Card className="p-0 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C6D0DB] dark:border-[#9CB6D0]/20 px-4 sm:px-5 py-3.5 text-sm font-semibold text-[#171717] dark:text-white">
+                <span className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" /> Enforced 4-Role Permission Matrix
+                </span>
+                <span className="md:hidden text-[11px] font-normal text-[#404040] dark:text-[#C6D0DB]">
+                  Swipe horizontally to compare roles
+                </span>
               </div>
-              <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-slate-800 bg-slate-950/70 text-slate-400 uppercase">
-                  <tr>
-                    <th className="px-4 py-2.5">Capability</th>
-                    {permMatrix.roles.map((r) => (
-                      <th key={r} className="px-3 py-2.5">{r}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {Object.keys(permMatrix.matrix[permMatrix.roles[0]] || {}).map((cap) => (
-                    <tr key={cap} className="hover:bg-slate-900/30">
-                      <td className="px-4 py-2 font-mono text-slate-300">{cap}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="et-table-head border-b border-[#C6D0DB] bg-[#EAF0F6] text-[#171717] uppercase">
+                    <tr>
+                      <th className="sticky left-0 z-10 sticky-col-bg px-4 py-2.5">Capability</th>
                       {permMatrix.roles.map((r) => (
-                        <td key={`${cap}-${r}`} className="px-3 py-2">
-                          <Badge variant={permMatrix.matrix[r]?.[cap] ? "emerald" : "slate"}>
-                            {permMatrix.matrix[r]?.[cap] ? "Allow" : "Deny"}
-                          </Badge>
-                        </td>
+                        <th key={r} className="px-3 py-2.5 whitespace-nowrap">{r}</th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+                    {Object.keys(permMatrix.matrix[permMatrix.roles[0]] || {}).map((cap) => (
+                      <tr key={cap} className="hover:bg-[#F6F8FB] dark:hover:bg-white/5">
+                        <td className="sticky left-0 z-10 sticky-col-bg px-4 py-2 font-mono font-medium text-[#171717] dark:text-white whitespace-nowrap">{cap}</td>
+                        {permMatrix.roles.map((r) => (
+                          <td key={`${cap}-${r}`} className="px-3 py-2 whitespace-nowrap">
+                            <Badge variant={permMatrix.matrix[r]?.[cap] ? "emerald" : "slate"}>
+                              {permMatrix.matrix[r]?.[cap] ? "Allow" : "Deny"}
+                            </Badge>
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </Card>
           )}
         </div>

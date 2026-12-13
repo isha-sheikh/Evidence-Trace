@@ -115,12 +115,12 @@ export function VerifyEmailPage() {
     : "/login";
 
   return (
-    <div className="min-h-screen bg-[#050a14] forensic-grid-bg flex items-center justify-center p-4">
-      <div className="forensic-card w-full max-w-md rounded-2xl p-7 space-y-5">
+    <div className="min-h-screen et-auth-backdrop flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-2xl border border-[#C6D0DB] bg-white/95 p-5 sm:p-7 space-y-5 shadow-[0_24px_60px_rgba(20,36,61,0.28)] backdrop-blur-md">
         <div className="text-center space-y-2">
-          <MailCheck className="mx-auto h-8 w-8 text-teal-400" />
-          <h1 className="text-xl font-bold text-white">Verify Email Address</h1>
-          <p className="text-xs text-slate-400">Confirm your email to activate EvidenceTrace access.</p>
+          <MailCheck className="mx-auto h-8 w-8 text-[#172C4B]" />
+          <h1 className="text-xl font-bold text-[#171717]">Verify Email Address</h1>
+          <p className="text-xs text-[#404040]">Confirm your email to activate EvidenceTrace access.</p>
         </div>
 
         <ErrorAlert message={error} />
@@ -129,7 +129,7 @@ export function VerifyEmailPage() {
         {verified && (
           <Link
             to={loginUrl}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800"
           >
             Proceed to Sign In <ArrowRight className="h-4 w-4" />
           </Link>
@@ -148,32 +148,32 @@ export function VerifyEmailPage() {
             value={token}
             onChange={(e) => setToken(e.target.value)}
             placeholder="Paste verification token"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 font-mono text-xs text-white focus:border-cyan-400 focus:outline-none"
+            className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 font-mono text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           />
           <button
             type="submit"
             disabled={submitting}
-            className="w-full cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+            className="w-full cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#243E60] disabled:opacity-50"
           >
             {submitting ? "Verifying..." : "Verify Token"}
           </button>
         </form>
 
-        <form onSubmit={handleResend} className="border-t border-slate-800 pt-4 space-y-2.5">
-          <div className="text-xs text-slate-400">Need a fresh verification link?</div>
-          <div className="flex gap-2">
+        <form onSubmit={handleResend} className="border-t border-[#EAF0F6] pt-4 space-y-2.5">
+          <div className="text-xs text-[#333333]">Need a fresh verification link?</div>
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="email"
               required
               value={resendEmail}
               onChange={(e) => setResendEmail(e.target.value)}
               placeholder="your@email.org"
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="w-full sm:flex-1 min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={resending}
-              className="cursor-pointer rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50"
+              className="cursor-pointer rounded-lg border border-[#172C4B]/40 bg-[#EAF0F6] px-3 py-2 text-xs font-semibold text-[#171717] hover:bg-[#C6D0DB]/50 disabled:opacity-50 shrink-0"
             >
               {resending ? "Sending..." : "Resend"}
             </button>
@@ -181,34 +181,34 @@ export function VerifyEmailPage() {
         </form>
 
         {devOutbox !== null && (
-          <div className="rounded-xl border border-amber-500/35 bg-amber-950/25 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
+          <div className="rounded-xl border border-[#B99A63]/55 bg-[#F6F8FB] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#171717]">
               <span className="flex items-center gap-1.5">
-                <Terminal className="h-3.5 w-3.5" />
+                <Terminal className="h-3.5 w-3.5 text-[#7A5E2E]" />
                 Local Dev Outbox (SMTP Not Configured)
               </span>
               <button
                 type="button"
                 onClick={() => void loadDevOutbox(resendEmail)}
-                className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-amber-200 hover:underline"
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#333333] hover:underline"
               >
                 <RefreshCw className="h-3 w-3" /> Refresh
               </button>
             </div>
-            <p className="text-[11px] text-amber-100/80 leading-relaxed">
-              Backend is running with <code className="font-mono">EMAIL_MODE=outbox</code>, so emails are saved locally
+            <p className="text-[11px] text-[#404040] leading-relaxed">
+              Backend is running with <code className="font-mono text-[#171717]">EMAIL_MODE=outbox</code>, so emails are saved locally
               instead of sent over Gmail SMTP. Click <strong>Verify Now</strong> on your latest active token below.
             </p>
             {devOutbox.length === 0 ? (
-              <div className="text-[11px] text-slate-400">No outbox verification emails found for this address yet.</div>
+              <div className="text-[11px] text-[#404040]">No outbox verification emails found for this address yet.</div>
             ) : (
               <div className="space-y-2">
                 {devOutbox.slice(0, 3).map((item) => {
                   const status = item.token_status || "unknown";
                   const canVerify = status === "active" || status === "unknown";
                   return (
-                    <div key={item.id} className="rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 text-[11px] space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-slate-300">
+                    <div key={item.id} className="rounded-lg border border-[#C6D0DB] bg-white p-2.5 text-[11px] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[#171717]">
                         <span className="truncate font-medium">{item.to}</span>
                         <Badge
                           variant={
@@ -233,8 +233,8 @@ export function VerifyEmailPage() {
                         </Badge>
                       </div>
                       {item.token && (
-                        <div className="flex items-center gap-2">
-                          <code className="flex-1 truncate font-mono text-cyan-300">{item.token}</code>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <code className="flex-1 min-w-0 truncate font-mono text-[#202020]">{item.token}</code>
                           {canVerify ? (
                             <button
                               type="button"
@@ -245,12 +245,12 @@ export function VerifyEmailPage() {
                                   void verifyToken(item.token);
                                 }
                               }}
-                              className="shrink-0 cursor-pointer rounded bg-cyan-500/20 border border-cyan-400/40 px-2 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-50"
+                              className="shrink-0 cursor-pointer rounded bg-[#172C4B] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#243E60] disabled:opacity-50"
                             >
                               Verify Now
                             </button>
                           ) : (
-                            <span className="shrink-0 text-[10px] text-slate-500">
+                            <span className="shrink-0 text-[10px] text-[#404040]">
                               {status === "verified" ? "Account active" : "Inactive"}
                             </span>
                           )}
@@ -265,7 +265,7 @@ export function VerifyEmailPage() {
         )}
 
         <div className="text-center text-xs">
-          <Link to={loginUrl} className="text-cyan-400 hover:underline">Proceed to Sign In</Link>
+          <Link to={loginUrl} className="text-[#171717] font-semibold hover:underline">Proceed to Sign In</Link>
         </div>
       </div>
     </div>

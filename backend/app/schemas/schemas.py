@@ -427,6 +427,16 @@ class AdminUserCreateRequest(StrictModel):
     password: str = Field(min_length=10, max_length=128)
 
 
+class AdminBootstrapRequest(StrictModel):
+    email: EmailStr
+
+
+class AdminBootstrapResponse(BaseModel):
+    message: str
+    requires_relogin: bool = True
+    user: UserResponse
+
+
 class TamperSimulationRequest(StrictModel):
     mutation_mode: Literal["append_marker", "flip_byte"] = "append_marker"
     notes: str = Field(default="", max_length=500)

@@ -113,8 +113,8 @@ export function CustodyPage() {
 
       {canTransfer && (
         <Card>
-          <h2 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-            <ArrowRightLeft className="h-4 w-4 text-cyan-400" />
+          <h2 className="text-sm font-semibold text-[#171717] dark:text-white mb-4 flex items-center gap-2">
+            <ArrowRightLeft className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" />
             Initiate Evidence Custody Transfer
           </h2>
           <form onSubmit={handleTransfer} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -122,7 +122,7 @@ export function CustodyPage() {
               required
               value={evidenceId}
               onChange={(e) => setEvidenceId(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
             >
               <option value="">Select evidence in your custody...</option>
               {myHeldEvidence.map((ev) => (
@@ -135,7 +135,7 @@ export function CustodyPage() {
               required
               value={receiverId}
               onChange={(e) => setReceiverId(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
             >
               <option value="">Select receiving analyst...</option>
               {directory
@@ -152,7 +152,7 @@ export function CustodyPage() {
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="Lab / Vault Location"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
             />
             <input
               type="text"
@@ -160,13 +160,13 @@ export function CustodyPage() {
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
               placeholder="Transfer purpose"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
             />
             <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
               <button
                 type="submit"
                 disabled={submitting}
-                className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                className="w-full sm:w-auto cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60] disabled:opacity-50 dark:bg-white dark:text-[#14243D]"
               >
                 {submitting ? "Recording Transfer..." : "Initiate Custody Transfer"}
               </button>
@@ -190,8 +190,8 @@ export function CustodyPage() {
               <Card key={ev.id} className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-cyan-300">{ev.evidence_code || ev.evidence_id}</span>
-                    <span className="text-sm font-medium text-white">{ev.evidence_title}</span>
+                    <span className="font-mono text-xs font-semibold text-[#202020] dark:text-[#9CB6D0]">{ev.evidence_code || ev.evidence_id}</span>
+                    <span className="text-sm font-semibold text-[#171717] dark:text-white">{ev.evidence_title}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={ev.status === "ACKNOWLEDGED" ? "emerald" : ev.status === "REJECTED" ? "red" : "amber"}>
@@ -200,45 +200,45 @@ export function CustodyPage() {
                     <ModeBadge mode={ev.blockchain_mode} />
                   </div>
                 </div>
-                <div className="grid gap-2 sm:grid-cols-4 text-xs text-slate-300">
-                  <div>Sender: <span className="text-white">{ev.sender_name || ev.sender_id}</span></div>
-                  <div>Receiver: <span className="text-white">{ev.receiver_name || ev.receiver_id}</span></div>
-                  <div>Location: <span className="text-cyan-200">{ev.location}</span></div>
-                  <div>Timestamp: {formatDateTime(ev.created_at)}</div>
+                <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 text-xs text-[#404040] dark:text-[#C6D0DB]">
+                  <div>Sender: <span className="font-medium text-[#171717] dark:text-white">{ev.sender_name || ev.sender_id}</span></div>
+                  <div>Receiver: <span className="font-medium text-[#171717] dark:text-white">{ev.receiver_name || ev.receiver_id}</span></div>
+                  <div className="break-words">Location: <span className="font-medium text-[#404040] dark:text-[#CBD5E1]">{ev.location}</span></div>
+                  <div className="text-[#404040] dark:text-[#CBD5E1]">Timestamp: {formatDateTime(ev.created_at)}</div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 border-t border-slate-800/80 pt-2">
-                  <div className="space-y-0.5">
-                    <div>Purpose: <span className="text-slate-300">{ev.purpose}</span></div>
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#404040] dark:text-[#9CB6D0] border-t border-[#EAF0F6] dark:border-[#9CB6D0]/20 pt-2">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <div className="break-words">Purpose: <span className="text-[#333333] dark:text-white">{ev.purpose}</span></div>
                     {ev.blockchain_tx_id && (
-                      <div className="font-mono text-[11px] text-cyan-400/90">TX: {ev.blockchain_tx_id}</div>
+                      <div className="font-mono text-[11px] text-[#202020] dark:text-[#B99A63] break-all">TX: {ev.blockchain_tx_id}</div>
                     )}
                     {ev.acknowledged_at && (
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-[#404040] dark:text-[#CBD5E1] break-words">
                         {ev.status === "ACKNOWLEDGED" ? "Acknowledged" : "Rejected"} at {formatDateTime(ev.acknowledged_at)}
                         {ev.acknowledgement_note ? ` — "${ev.acknowledgement_note}"` : ""}
                       </div>
                     )}
                   </div>
                   {canAck && (
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
                       <input
                         type="text"
                         value={ackNotes[ev.id] || ""}
                         onChange={(e) => setAckNotes((prev) => ({ ...prev, [ev.id]: e.target.value }))}
                         placeholder="Receipt / vault note (optional)"
-                        className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+                        className="et-input w-full sm:w-auto flex-1 min-w-0 rounded-md border border-[#C6D0DB] bg-[#F6F8FB] px-2.5 py-1.5 sm:py-1 text-xs text-[#171717] placeholder-[#666666]"
                       />
                       <button
                         type="button"
                         onClick={() => void handleAcknowledge(ev.id, "ACKNOWLEDGED")}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/30"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-emerald-50 border border-emerald-300 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-500/40 dark:text-emerald-200"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" /> Acknowledge Receipt
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleAcknowledge(ev.id, "REJECTED")}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-rose-500/20 border border-rose-500/40 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-500/30"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-rose-50 border border-rose-300 px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:bg-rose-950/40 dark:border-rose-500/40 dark:text-rose-200"
                       >
                         <XCircle className="h-3.5 w-3.5" /> Reject
                       </button>

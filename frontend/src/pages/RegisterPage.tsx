@@ -55,15 +55,17 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050a14] forensic-grid-bg flex items-center justify-center p-4">
-      <div className="forensic-card forensic-card-glow w-full max-w-lg rounded-2xl p-7 space-y-5">
+    <div className="min-h-screen et-auth-backdrop flex items-center justify-center p-4">
+      <div className="w-full max-w-lg rounded-2xl border border-[#C6D0DB] bg-white/95 p-5 sm:p-7 space-y-5 shadow-[0_24px_60px_rgba(20,36,61,0.28)] backdrop-blur-md">
         <div className="text-center space-y-1.5">
-          <Link to="/" className="inline-flex items-center gap-2 text-white font-bold text-lg">
-            <ShieldEllipsis className="h-6 w-6 text-cyan-400" />
-            EVIDENCE<span className="text-cyan-400">TRACE</span>
+          <Link to="/" className="inline-flex items-center gap-2 text-[#171717] font-bold text-lg">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#172C4B] border border-[#B99A63]/60">
+              <ShieldEllipsis className="h-5 w-5 text-white" />
+            </span>
+            EVIDENCE<span className="text-[#333333]">TRACE</span>
           </Link>
-          <h1 className="text-xl font-bold text-white">Create Forensic Account</h1>
-          <p className="text-xs text-slate-400">
+          <h1 className="text-xl font-bold text-[#171717]">Create Forensic Account</h1>
+          <p className="text-xs text-[#404040]">
             New accounts start as Investigator and require email verification before sign-in.
           </p>
         </div>
@@ -74,54 +76,54 @@ export function RegisterPage() {
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
+              <label className="block text-xs font-semibold text-[#171717] mb-1">Full Name</label>
               <input
                 type="text"
                 required
                 minLength={2}
                 value={form.full_name}
                 onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Badge / Analyst ID</label>
+              <label className="block text-xs font-semibold text-[#171717] mb-1">Badge / Analyst ID</label>
               <input
                 type="text"
                 value={form.badge_number}
                 onChange={(e) => setForm({ ...form, badge_number: e.target.value })}
                 placeholder="Optional (e.g. INV-402)"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Email Address</label>
+            <label className="block text-xs font-semibold text-[#171717] mb-1">Email Address</label>
             <input
               type="email"
               required
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Organization / Lab</label>
+            <label className="block text-xs font-semibold text-[#171717] mb-1">Organization / Lab</label>
             <input
               type="text"
               required
               minLength={2}
               value={form.organization}
               onChange={(e) => setForm({ ...form, organization: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
           </div>
 
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Password</label>
+              <label className="block text-xs font-semibold text-[#171717] mb-1">Password</label>
               <input
                 type="password"
                 required
@@ -129,41 +131,41 @@ export function RegisterPage() {
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
                 placeholder="10+ chars, Aa1!"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Confirm Password</label>
+              <label className="block text-xs font-semibold text-[#171717] mb-1">Confirm Password</label>
               <input
                 type="password"
                 required
                 minLength={10}
                 value={form.confirm_password}
                 onChange={(e) => setForm({ ...form, confirm_password: e.target.value })}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
               />
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-[#404040]">
             By registering, you agree to our{" "}
-            <Link to="/terms" className="text-cyan-400 hover:underline">Terms &amp; Conditions</Link> and{" "}
-            <Link to="/privacy" className="text-cyan-400 hover:underline">Privacy Policy</Link>.
+            <Link to="/terms" className="text-[#171717] font-medium hover:underline">Terms &amp; Conditions</Link> and{" "}
+            <Link to="/privacy" className="text-[#171717] font-medium hover:underline">Privacy Policy</Link>.
           </p>
 
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
+            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#172C4B] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#243E60] disabled:opacity-50"
           >
-            <UserPlus className="h-4 w-4" />
+            <UserPlus className="h-4 w-4 text-[#B99A63]" />
             {submitting ? "Creating Account..." : "Register Account"}
           </button>
         </form>
 
-        <div className="border-t border-slate-800 pt-3 text-center text-xs text-slate-400">
+        <div className="border-t border-[#EAF0F6] pt-3 text-center text-xs text-[#404040]">
           Already verified?{" "}
-          <Link to="/login" className="text-cyan-400 font-medium hover:underline">Sign In</Link>
+          <Link to="/login" className="text-[#171717] font-semibold hover:underline">Sign In</Link>
         </div>
       </div>
     </div>

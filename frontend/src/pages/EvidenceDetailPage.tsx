@@ -298,34 +298,34 @@ export function EvidenceDetailPage() {
             <button
               type="button"
               onClick={handleDownload}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#172C4B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#243E60] dark:bg-white dark:text-[#14243D]"
             >
-              <Download className="h-3.5 w-3.5" /> Download Decrypted
+              <Download className="h-3.5 w-3.5 text-[#B99A63] dark:text-[#172C4B]" /> Download Decrypted
             </button>
             <button
               type="button"
               onClick={() => void handleExport("pdf")}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-500/35 bg-teal-500/15 px-3 py-2 text-xs font-medium text-teal-200 hover:bg-teal-500/25"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
             >
               <FileOutput className="h-3.5 w-3.5" /> Provenance PDF
             </button>
             <button
               type="button"
               onClick={() => void handleExport("json")}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C6D0DB] bg-white px-3 py-2 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
             >
               JSON
             </button>
             <button
               type="button"
               onClick={() => void handleAuditCertificate()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#B99A63]/55 bg-[#B99A63]/15 px-3 py-2 text-xs font-semibold text-[#171717] hover:bg-[#B99A63]/25 dark:text-[#E8D5B0]"
             >
-              <FileText className="h-3.5 w-3.5" /> Audit Certificate (PDF)
+              <FileText className="h-3.5 w-3.5 text-[#7A5E2E] dark:text-[#B99A63]" /> Audit Certificate (PDF)
             </button>
             <Link
               to={`/lineage/${evidence.id}`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#9CB6D0] bg-[#EAF0F6] px-3 py-2 text-xs font-semibold text-[#171717] hover:bg-[#C6D0DB]/50 dark:border-[#9CB6D0]/40 dark:bg-[#243E60] dark:text-white"
             >
               <GitBranch className="h-3.5 w-3.5" /> View Lineage Graph
             </Link>
@@ -337,12 +337,12 @@ export function EvidenceDetailPage() {
       <SuccessAlert message={success} />
 
       {createdChild && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-500/40 bg-teal-950/30 px-4 py-2.5 text-xs text-teal-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-100">
           <span>
             Created derivative <span className="font-mono font-semibold">{createdChild.evidence_code}</span> (Generation{" "}
             {createdChild.generation})
           </span>
-          <Link to={`/evidence/${createdChild.id}`} className="font-semibold text-cyan-300 hover:underline">
+          <Link to={`/evidence/${createdChild.id}`} className="font-semibold text-[#171717] dark:text-[#EAF0F6] hover:underline">
             Open Child Artifact →
           </Link>
         </div>
@@ -367,7 +367,7 @@ export function EvidenceDetailPage() {
                 {evidence.parent_evidence_id && (
                   <Link
                     to={`/evidence/${evidence.parent_evidence_id}`}
-                    className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 text-xs text-cyan-300 hover:bg-cyan-500/20"
+                    className="rounded-full border border-[#9CB6D0] bg-[#EAF0F6] px-2.5 py-0.5 text-xs font-medium text-[#171717] hover:bg-[#C6D0DB]/50 dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                   >
                     Parent Artifact →
                   </Link>
@@ -378,65 +378,65 @@ export function EvidenceDetailPage() {
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-xs">
               <div>
-                <div className="text-slate-400">SHA-256 Digest (Immutable)</div>
+                <div className="text-[#404040] dark:text-[#CBD5E1]">SHA-256 Digest (Immutable)</div>
                 <div className="mt-1"><HashPill hash={evidence.sha256_hash} /></div>
               </div>
               <div>
-                <div className="text-slate-400">Case</div>
-                <div className="mt-1 font-mono text-slate-100">{evidence.case_number || evidence.case_id}</div>
+                <div className="text-[#404040] dark:text-[#CBD5E1]">Case</div>
+                <div className="mt-1 font-mono font-semibold text-[#202020] dark:text-white">{evidence.case_number || evidence.case_id}</div>
               </div>
-              <div>
-                <div className="text-slate-400">Original Filename &amp; Size</div>
-                <div className="mt-1 text-slate-100">{evidence.original_filename} ({formatBytes(evidence.file_size_bytes)})</div>
+              <div className="min-w-0">
+                <div className="text-[#404040] dark:text-[#CBD5E1]">Original Filename &amp; Size</div>
+                <div className="mt-1 font-medium text-[#202020] dark:text-white break-all">{evidence.original_filename} ({formatBytes(evidence.file_size_bytes)})</div>
               </div>
-              <div>
-                <div className="text-slate-400">Storage Location &amp; Encryption</div>
-                <div className="mt-1 text-teal-300">
-                  {evidence.storage_location || "Digital Vault"} • <span className="font-mono">{evidence.encryption_alg}</span>
+              <div className="min-w-0">
+                <div className="text-[#404040] dark:text-[#CBD5E1]">Storage Location &amp; Encryption</div>
+                <div className="mt-1 font-medium text-[#404040] dark:text-[#C6D0DB] break-words">
+                  {evidence.storage_location || "Digital Vault"} • <span className="font-mono text-[#171717] dark:text-white">{evidence.encryption_alg}</span>
                 </div>
               </div>
-              <div>
-                <div className="text-slate-400">Current Custodian</div>
-                <div className="mt-1 text-slate-100">{evidence.current_custodian_name || evidence.current_custodian_id}</div>
+              <div className="min-w-0">
+                <div className="text-[#404040] dark:text-[#CBD5E1]">Current Custodian</div>
+                <div className="mt-1 font-medium text-[#171717] dark:text-white break-words">{evidence.current_custodian_name || evidence.current_custodian_id}</div>
               </div>
-              <div>
-                <div className="text-slate-400">Registered By &amp; Time</div>
-                <div className="mt-1 text-slate-100">
-                  {evidence.registered_by_name || evidence.registered_by_id} • {formatDateTime(evidence.created_at)}
+              <div className="min-w-0">
+                <div className="text-[#404040] dark:text-[#CBD5E1]">Registered By &amp; Time</div>
+                <div className="mt-1 text-[#404040] dark:text-[#EAF0F6] break-words">
+                  <span className="text-[#171717] dark:text-white font-medium">{evidence.registered_by_name || evidence.registered_by_id}</span> • {formatDateTime(evidence.created_at)}
                 </div>
               </div>
-              <div>
-                <div className="text-slate-400">Blockchain TX ID</div>
-                <div className="mt-1 font-mono text-cyan-300 break-all">{evidence.blockchain_tx_id || "—"}</div>
+              <div className="min-w-0">
+                <div className="text-[#404040] dark:text-[#CBD5E1]">Blockchain TX ID</div>
+                <div className="mt-1 font-mono font-medium text-[#202020] dark:text-[#B99A63] break-all">{evidence.blockchain_tx_id || "—"}</div>
               </div>
               {evidence.legal_hold && (
-                <div className="sm:col-span-2">
-                  <div className="text-rose-300 font-semibold">Legal Hold Active</div>
-                  <div className="mt-1 text-slate-200">
+                <div className="sm:col-span-2 min-w-0">
+                  <div className="text-rose-800 dark:text-rose-300 font-semibold">Legal Hold Active</div>
+                  <div className="mt-1 text-[#171717] dark:text-[#EAF0F6] break-words">
                     {evidence.legal_hold_reason || "Preservation hold enabled"}
                     {evidence.retention_until ? ` • Retain until ${formatDateTime(evidence.retention_until)}` : ""}
                   </div>
                 </div>
               )}
               {evidence.derivation_operation && (
-                <div>
-                  <div className="text-slate-400">Derivation Operation</div>
-                  <div className="mt-1 text-teal-300">{evidence.derivation_operation}</div>
+                <div className="min-w-0">
+                  <div className="text-[#404040] dark:text-[#CBD5E1]">Derivation Operation</div>
+                  <div className="mt-1 font-medium text-[#171717] dark:text-[#EAF0F6] break-words">{evidence.derivation_operation}</div>
                 </div>
               )}
-              <div className="sm:col-span-2">
-                <div className="text-slate-400">Purpose</div>
-                <div className="mt-1 text-slate-200">{evidence.purpose}</div>
+              <div className="sm:col-span-2 min-w-0">
+                <div className="text-[#404040] dark:text-[#CBD5E1]">Purpose</div>
+                <div className="mt-1 text-[#171717] dark:text-[#EAF0F6] break-words">{evidence.purpose}</div>
               </div>
               {evidence.description && (
-                <div className="sm:col-span-3">
-                  <div className="text-slate-400">Forensic Description</div>
-                  <div className="mt-1 text-slate-300 whitespace-pre-wrap">{evidence.description}</div>
+                <div className="sm:col-span-2 lg:col-span-3 min-w-0">
+                  <div className="text-[#404040] dark:text-[#CBD5E1]">Forensic Description</div>
+                  <div className="mt-1 text-[#333333] dark:text-[#C6D0DB] whitespace-pre-wrap break-words">{evidence.description}</div>
                 </div>
               )}
             </div>
 
-            <div className="flex flex-wrap gap-3 border-t border-slate-800 pt-4">
+            <div className="flex flex-wrap gap-3 border-t border-[#EAF0F6] dark:border-[#9CB6D0]/20 pt-4">
               {canDerive && (
                 <button
                   type="button"
@@ -444,9 +444,9 @@ export function EvidenceDetailPage() {
                     setShowRevise(false);
                     setShowDerive((s) => !s);
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#172C4B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#243E60] dark:bg-white dark:text-[#14243D]"
                 >
-                  <GitBranch className="h-3.5 w-3.5" />
+                  <GitBranch className="h-3.5 w-3.5 text-[#B99A63] dark:text-[#172C4B]" />
                   {showDerive ? "Hide Derivative Form" : "Register Derivative Artifact"}
                 </button>
               )}
@@ -466,7 +466,7 @@ export function EvidenceDetailPage() {
                       return next;
                     });
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-400/40 bg-teal-500/15 px-3.5 py-2 text-xs font-semibold text-teal-200 hover:bg-teal-500/25"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#9CB6D0] bg-[#EAF0F6] px-3.5 py-2 text-xs font-semibold text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#243E60] dark:text-white"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   {showRevise ? "Hide Revision Form" : "Create Revised Version (Preserve Previous)"}
@@ -476,7 +476,7 @@ export function EvidenceDetailPage() {
                 <button
                   type="button"
                   onClick={() => setShowEdit((s) => !s)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C6D0DB] bg-white px-3.5 py-2 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                 >
                   <Edit3 className="h-3.5 w-3.5" />
                   {showEdit ? "Cancel Edit" : "Edit Notes / Location"}
@@ -484,7 +484,7 @@ export function EvidenceDetailPage() {
               )}
               <Link
                 to={`/verify?evidenceId=${evidence.id}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-950/40 dark:text-emerald-200"
               >
                 <ShieldCheck className="h-3.5 w-3.5" /> Verify File Integrity
               </Link>
@@ -496,15 +496,15 @@ export function EvidenceDetailPage() {
           {lineageGraph && (
             <Card className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-white">
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white">
                   Version History &amp; Derivative Lineage ({lineageGraph.nodes.length} Artifact Version{lineageGraph.nodes.length === 1 ? "" : "s"})
                 </h2>
-                <Link to={`/lineage/${evidence.id}`} className="text-xs text-cyan-400 hover:underline">
+                <Link to={`/lineage/${evidence.id}`} className="text-xs font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">
                   Inspect Interactive DAG →
                 </Link>
               </div>
               {lineageGraph.warnings && lineageGraph.warnings.length > 0 && (
-                <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+                <div className="rounded-lg border border-[#B99A63]/55 bg-[#B99A63]/10 px-3 py-2 text-xs text-[#171717] dark:text-[#EAF0F6]">
                   {lineageGraph.warnings.join(" | ")}
                 </div>
               )}
@@ -514,25 +514,25 @@ export function EvidenceDetailPage() {
                     key={node.id}
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
                       node.id === evidence.id
-                        ? "border-cyan-500/50 bg-cyan-950/25"
-                        : "border-slate-800 bg-slate-950/60"
+                        ? "border-[#172C4B] bg-[#EAF0F6] dark:border-[#B99A63] dark:bg-[#243E60]/70"
+                        : "border-[#C6D0DB] bg-[#F6F8FB] dark:border-[#9CB6D0]/20 dark:bg-[#14243D]/70"
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={node.generation === 0 ? "teal" : "cyan"}>
                         {node.evidence_code} • G{node.generation}
                       </Badge>
-                      <span className="font-medium text-white">{node.title}</span>
-                      <span className="text-slate-400">{node.derivation_operation || "Original"}</span>
+                      <span className="font-semibold text-[#171717] dark:text-white">{node.title}</span>
+                      <span className="text-[#404040] dark:text-[#C6D0DB]">{node.derivation_operation || "Original"}</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="font-mono text-cyan-300">{node.sha256_hash.slice(0, 14)}…</span>
+                      <span className="font-mono text-[#171717] dark:text-[#C6D0DB]">{node.sha256_hash.slice(0, 14)}…</span>
                       {node.id !== evidence.id ? (
-                        <Link to={`/evidence/${node.id}`} className="text-cyan-400 hover:underline">
+                        <Link to={`/evidence/${node.id}`} className="font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">
                           Open Version →
                         </Link>
                       ) : (
-                        <span className="text-teal-300 font-semibold">Current</span>
+                        <span className="text-[#7A5E2E] dark:text-[#B99A63] font-semibold">Current</span>
                       )}
                     </div>
                   </div>
@@ -543,9 +543,9 @@ export function EvidenceDetailPage() {
 
           {showEdit && canEditMeta && (
             <Card>
-              <h2 className="text-sm font-semibold text-white mb-2">Update Storage Location &amp; Descriptive Notes</h2>
+              <h2 className="text-sm font-semibold text-[#171717] dark:text-white mb-2">Update Storage Location &amp; Descriptive Notes</h2>
               {evidence.generation === 0 && !adminUser && (
-                <p className="text-xs text-amber-300 mb-3">
+                <p className="text-xs text-[#5C4318] dark:text-[#B99A63] mb-3">
                   Original evidence protection active: registered title, file bytes, and SHA-256 hash are locked against modification.
                 </p>
               )}
@@ -558,7 +558,7 @@ export function EvidenceDetailPage() {
                       minLength={2}
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                      className="et-input w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717]"
                     />
                     <input
                       type="text"
@@ -566,7 +566,7 @@ export function EvidenceDetailPage() {
                       minLength={2}
                       value={editPurpose}
                       onChange={(e) => setEditPurpose(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                      className="et-input w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717]"
                     />
                   </>
                 )}
@@ -577,20 +577,20 @@ export function EvidenceDetailPage() {
                   value={editLocation}
                   onChange={(e) => setEditLocation(e.target.value)}
                   placeholder="Storage Location"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666]"
                 />
                 <textarea
                   rows={3}
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   placeholder="Forensic description"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666]"
                 />
                 <div className="flex justify-end">
                   <button
                     type="submit"
                     disabled={savingMeta}
-                    className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                    className="cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60] disabled:opacity-50"
                   >
                     {savingMeta ? "Saving..." : "Save Metadata"}
                   </button>
@@ -601,15 +601,15 @@ export function EvidenceDetailPage() {
 
           {(showDerive || showRevise) && canDerive && (
             <Card>
-              <h2 className="text-sm font-semibold text-white mb-2">
+              <h2 className="text-sm font-semibold text-[#171717] dark:text-white mb-2">
                 {showRevise
                   ? `Create Revised Version of ${evidence.evidence_code} (Previous Version Preserved)`
                   : `Register Derivative Linked to ${evidence.evidence_code}`}
               </h2>
               {showRevise && (
-                <p className="text-xs text-teal-300 mb-3">
+                <p className="text-xs text-[#404040] dark:text-[#C6D0DB] mb-3">
                   Uploading a revised artifact stores a separate encrypted copy with its own SHA-256 hash and preserves{" "}
-                  <span className="font-mono">{evidence.evidence_code}</span> unchanged as parent.
+                  <span className="font-mono font-semibold text-[#202020] dark:text-white">{evidence.evidence_code}</span> unchanged as parent.
                 </p>
               )}
               <form onSubmit={(e) => void handleCreateDerivative(e, showRevise)} className="grid gap-3.5 sm:grid-cols-2">
@@ -619,7 +619,7 @@ export function EvidenceDetailPage() {
                   value={derivTitle}
                   onChange={(e) => setDerivTitle(e.target.value)}
                   placeholder="Derivative title (e.g. Extracted Images Archive)"
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666]"
                 />
                 <input
                   type="text"
@@ -627,26 +627,26 @@ export function EvidenceDetailPage() {
                   value={derivOp}
                   onChange={(e) => setDerivOp(e.target.value)}
                   placeholder="Operation (e.g. Image Extraction, Log Filtering)"
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666]"
                 />
                 <input
                   type="text"
                   value={derivToolName}
                   onChange={(e) => setDerivToolName(e.target.value)}
                   placeholder="Forensic Tool Name (e.g. Autopsy)"
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666]"
                 />
                 <input
                   type="text"
                   value={derivToolVersion}
                   onChange={(e) => setDerivToolVersion(e.target.value)}
                   placeholder="Tool Version (e.g. 4.21.0)"
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666]"
                 />
                 <select
                   value={derivType}
                   onChange={(e) => setDerivType(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717]"
                 >
                   <option value="image">Image</option>
                   <option value="video">Video</option>
@@ -660,7 +660,7 @@ export function EvidenceDetailPage() {
                   type="file"
                   required
                   onChange={(e) => setDerivFile(e.target.files?.[0] || null)}
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-xs text-slate-300"
+                  className="et-input w-full min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-1.5 text-xs text-[#333333] file:mr-2 file:rounded file:border-0 file:bg-[#172C4B] file:px-2.5 file:py-1 file:text-xs file:text-white"
                 />
                 <input
                   type="text"
@@ -668,13 +668,13 @@ export function EvidenceDetailPage() {
                   value={derivPurpose}
                   onChange={(e) => setDerivPurpose(e.target.value)}
                   placeholder="Forensic purpose of this derivative"
-                  className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white"
+                  className="et-input sm:col-span-2 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] placeholder-[#666666]"
                 />
                 <div className="sm:col-span-2 flex justify-end">
                   <button
                     type="submit"
                     disabled={deriving}
-                    className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                    className="cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60] disabled:opacity-50"
                   >
                     {deriving
                       ? "Saving..."
@@ -690,8 +690,8 @@ export function EvidenceDetailPage() {
           {canManageHold && (
             <div className="grid gap-6 lg:grid-cols-2">
               <Card className="space-y-3">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Lock className="h-4 w-4 text-rose-300" />
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-rose-700 dark:text-rose-300" />
                   Legal Hold &amp; Retention Governance
                 </h2>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -700,13 +700,13 @@ export function EvidenceDetailPage() {
                     value={holdReason}
                     onChange={(e) => setHoldReason(e.target.value)}
                     placeholder="Legal hold court order / reason"
-                    className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                    className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                   />
                   <input
                     type="date"
                     value={retentionDate}
                     onChange={(e) => setRetentionDate(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                    className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
                     aria-label="Retention date"
                   />
                 </div>
@@ -715,7 +715,7 @@ export function EvidenceDetailPage() {
                     <button
                       type="button"
                       onClick={() => void handleToggleHold(true)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-50 border border-rose-300 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:bg-rose-950/50 dark:border-rose-500/40 dark:text-rose-200"
                     >
                       <Lock className="h-3.5 w-3.5" /> Place Legal Hold
                     </button>
@@ -723,12 +723,12 @@ export function EvidenceDetailPage() {
                     <button
                       type="button"
                       onClick={() => void handleToggleHold(false)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-300 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-500/40 dark:text-emerald-200"
                     >
                       <Unlock className="h-3.5 w-3.5" /> Release Legal Hold (Admin)
                     </button>
                   ) : (
-                    <div className="text-xs text-amber-300">
+                    <div className="text-xs text-[#5C4318] dark:text-[#B99A63]">
                       Legal hold active — only an Administrator may release it directly.
                     </div>
                   )}
@@ -736,15 +736,15 @@ export function EvidenceDetailPage() {
               </Card>
 
               <Card className="space-y-3">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Archive className="h-4 w-4 text-amber-300" />
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                  <Archive className="h-4 w-4 text-[#7A5E2E] dark:text-[#B99A63]" />
                   Evidence Archival &amp; Disposition
                 </h2>
                 <form onSubmit={handleUpdateDisposition} className="grid gap-2 sm:grid-cols-3">
                   <select
                     value={dispositionStatus}
                     onChange={(e) => setDispositionStatus(e.target.value as "ACTIVE" | "ARCHIVED" | "DISPOSED")}
-                    className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                    className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
                   >
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="ARCHIVED">ARCHIVED</option>
@@ -757,12 +757,12 @@ export function EvidenceDetailPage() {
                     value={dispositionNotes}
                     onChange={(e) => setDispositionNotes(e.target.value)}
                     placeholder="Disposition justification note"
-                    className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                    className="et-input sm:col-span-2 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                   />
                   <div className="sm:col-span-3 flex justify-end">
                     <button
                       type="submit"
-                      className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                      className="cursor-pointer rounded-lg border border-[#B99A63]/55 bg-[#B99A63]/15 px-3 py-1.5 text-xs font-semibold text-[#171717] hover:bg-[#B99A63]/25 dark:text-[#E8D5B0]"
                     >
                       Update Disposition
                     </button>
@@ -775,24 +775,24 @@ export function EvidenceDetailPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white">Custody Transfer History ({custody.length})</h2>
-                <Link to="/custody" className="text-xs text-cyan-400 hover:underline">Manage Transfers</Link>
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white">Custody Transfer History ({custody.length})</h2>
+                <Link to="/custody" className="text-xs font-medium text-[#171717] dark:text-[#9CB6D0] hover:underline">Manage Transfers</Link>
               </div>
               {custody.length === 0 ? (
-                <p className="text-xs text-slate-400">No custody transfers recorded for this artifact.</p>
+                <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">No custody transfers recorded for this artifact.</p>
               ) : (
                 <div className="space-y-2 text-xs">
                   {custody.map((c) => (
-                    <div key={c.id} className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-200 font-medium">
+                    <div key={c.id} className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-2.5 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[#171717] dark:text-white font-medium break-words">
                           {c.sender_name || c.sender_id} → {c.receiver_name || c.receiver_id}
                         </span>
                         <Badge variant={c.status === "ACKNOWLEDGED" ? "emerald" : c.status === "REJECTED" ? "red" : "amber"}>
                           {c.status}
                         </Badge>
                       </div>
-                      <div className="text-slate-400">
+                      <div className="text-[#404040] dark:text-[#C6D0DB] break-words">
                         {c.location} • {c.purpose} • {formatDateTime(c.created_at)}
                       </div>
                     </div>
@@ -803,20 +803,20 @@ export function EvidenceDetailPage() {
 
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white">Integrity Verifications ({verifications.length})</h2>
-                <Link to={`/verify?evidenceId=${evidence.id}`} className="text-xs text-cyan-400 hover:underline">Run Check</Link>
+                <h2 className="text-sm font-semibold text-[#171717] dark:text-white">Integrity Verifications ({verifications.length})</h2>
+                <Link to={`/verify?evidenceId=${evidence.id}`} className="text-xs font-medium text-[#171717] dark:text-[#9CB6D0] hover:underline">Run Check</Link>
               </div>
               {verifications.length === 0 ? (
-                <p className="text-xs text-slate-400">No integrity verification checks executed yet.</p>
+                <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">No integrity verification checks executed yet.</p>
               ) : (
                 <div className="space-y-2 text-xs">
                   {verifications.map((v) => (
-                    <div key={v.id} className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-1">
-                      <div className="flex items-center justify-between">
+                    <div key={v.id} className="et-surface rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-2.5 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <Badge variant={v.result === "VERIFIED_MATCH" ? "emerald" : "red"}>{v.verdict_label}</Badge>
-                        <span className="text-slate-400">{formatDateTime(v.created_at)}</span>
+                        <span className="text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(v.created_at)}</span>
                       </div>
-                      <div className="font-mono text-slate-400">
+                      <div className="font-mono text-[#202020] dark:text-[#C6D0DB] break-all">
                         {v.uploaded_filename} • {v.computed_sha256.slice(0, 16)}…
                       </div>
                     </div>
@@ -828,23 +828,23 @@ export function EvidenceDetailPage() {
 
           <Card className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-white">Artifact Access Audit Trail ({audits.length})</h2>
-              <Link to="/audit" className="text-xs text-cyan-400 hover:underline">Full Audit Console</Link>
+              <h2 className="text-sm font-semibold text-[#171717] dark:text-white">Artifact Access Audit Trail ({audits.length})</h2>
+              <Link to="/audit" className="text-xs font-medium text-[#171717] dark:text-[#9CB6D0] hover:underline">Full Audit Console</Link>
             </div>
             {audits.length === 0 ? (
-              <p className="text-xs text-slate-400">No access audit entries recorded.</p>
+              <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">No access audit entries recorded.</p>
             ) : (
-              <div className="divide-y divide-slate-800/80 text-xs">
+              <div className="divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15 text-xs">
                 {audits.slice(0, 10).map((a) => (
                   <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <Badge variant={a.action === "DERIVE" ? "teal" : a.action === "TRANSFER" ? "amber" : "cyan"}>
                         {a.action}
                       </Badge>
-                      <span className="text-slate-200">{a.user_name || a.user_email}</span>
-                      {a.blockchain_tx_id && <span className="font-mono text-slate-500">{a.blockchain_tx_id}</span>}
+                      <span className="font-medium text-[#171717] dark:text-white break-words">{a.user_name || a.user_email}</span>
+                      {a.blockchain_tx_id && <span className="font-mono text-[#202020] dark:text-[#CBD5E1] break-all">{a.blockchain_tx_id}</span>}
                     </div>
-                    <span className="text-slate-400">{formatDateTime(a.created_at)}</span>
+                    <span className="text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(a.created_at)}</span>
                   </div>
                 ))}
               </div>

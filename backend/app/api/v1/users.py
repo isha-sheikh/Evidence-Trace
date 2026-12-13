@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import hmac
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
+from app.core.config import get_settings
 from app.core.permissions import PERMISSION_MATRIX, SYSTEM_ROLES, normalize_role
+from app.core.rate_limit import limit_auth
 from app.core.security import hash_password
 from app.db.models import (
     AccessAuditLog,
@@ -22,7 +25,14 @@ from app.db.models import (
     VerificationLog,
 )
 from app.db.session import get_db
-from app.schemas.schemas import AdminUserCreateRequest, AdminUserUpdateRequest, UserResponse
+from app.schemas.schemas import (
+    AdminBootstrapRequest,
+    AdminBootstrapResponse,
+    AdminUserCreateRequest,
+    AdminUserUpdateRequest,
+    UserResponse,
+)
+from app.services.admin_bootstrap import AdminBootstrapError, promote_first_administrator
 from app.services.audit_service import record_security_audit
 
 router = APIRouter(prefix="/users", tags=["Users & RBAC"])
@@ -257,3 +267,93 @@ def admin_update_user(
     db.commit()
     db.refresh(target)
     return _serialize_user(target)
+
+
+@router.post("/bootstrap-admin", response_model=AdminBootstrapResponse)
+def bootstrap_first_administrator(
+    payload: AdminBootstrapRequest,
+    request: Request,
+    _rate: None = Depends(limit_auth),
+    bootstrap_token: str | None = Header(default=None, alias="X-Bootstrap-Token"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AdminBootstrapResponse:
+    """One-time protected backend endpoint to promote the authenticated verified user to Administrator."""
+    settings = get_settings()
+    expected = (settings.ADMIN_BOOTSTRAP_TOKEN or "").strip()
+    if len(expected) < 24:
+        record_security_audit(
+            db,
+            event_type="ADMIN_BOOTSTRAP_DENIED",
+            actor_email=current_user.email,
+            user_id=current_user.id,
+            entity_type="user",
+            entity_id=current_user.id,
+            outcome="DENIED",
+            request=request,
+            details={"reason": "bootstrap_token_not_configured", "method": "api"},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator bootstrap endpoint is disabled because ADMIN_BOOTSTRAP_TOKEN is not configured.",
+        )
+
+    provided = (bootstrap_token or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        record_security_audit(
+            db,
+            event_type="ADMIN_BOOTSTRAP_DENIED",
+            actor_email=current_user.email,
+            user_id=current_user.id,
+            entity_type="user",
+            entity_id=current_user.id,
+            outcome="DENIED",
+            request=request,
+            details={"reason": "invalid_bootstrap_token", "method": "api"},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or missing X-Bootstrap-Token header.",
+        )
+
+    if payload.email.strip().lower() != current_user.email.strip().lower():
+        record_security_audit(
+            db,
+            event_type="ADMIN_BOOTSTRAP_DENIED",
+            actor_email=current_user.email,
+            user_id=current_user.id,
+            entity_type="user",
+            entity_id=current_user.id,
+            outcome="DENIED",
+            request=request,
+            details={
+                "reason": "caller_email_mismatch",
+                "requested_email": payload.email.strip().lower(),
+                "method": "api",
+            },
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only bootstrap the currently authenticated verified account.",
+        )
+
+    try:
+        promoted = promote_first_administrator(
+            db,
+            email=current_user.email,
+            actor_email=current_user.email,
+            actor_user_id=current_user.id,
+            method="api",
+            request=request,
+        )
+    except AdminBootstrapError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    return AdminBootstrapResponse(
+        message="Account promoted to Administrator. Please log in again to receive a fresh Administrator session.",
+        requires_relogin=True,
+        user=_serialize_user(promoted),
+    )

@@ -24,15 +24,15 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-[#050a14] p-6 text-slate-200">
+        <div className="flex min-h-screen items-center justify-center et-blue-white-blue-canvas p-6">
           <div className="forensic-card max-w-md rounded-xl p-6 text-center">
-            <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-400" />
-            <h1 className="text-lg font-semibold">Application Error Captured</h1>
-            <p className="mt-2 text-sm text-slate-400">{this.state.message}</p>
+            <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-[#B99A63]" />
+            <h1 className="text-lg font-semibold text-[#14243D]">Application Error Captured</h1>
+            <p className="mt-2 text-sm text-[#243E60]">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-5 cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-cyan-400"
+              className="mt-5 cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#243E60]"
             >
               Reload Workspace
             </button>

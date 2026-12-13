@@ -36,59 +36,59 @@ export function ResetPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050a14] forensic-grid-bg flex items-center justify-center p-4">
-      <div className="forensic-card w-full max-w-md rounded-2xl p-7 space-y-5">
+    <div className="min-h-screen et-auth-backdrop flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-2xl border border-[#C6D0DB] bg-white/95 p-5 sm:p-7 space-y-5 shadow-[0_24px_60px_rgba(20,36,61,0.28)] backdrop-blur-md">
         <div className="text-center space-y-2">
-          <KeyRound className="mx-auto h-8 w-8 text-cyan-400" />
-          <h1 className="text-xl font-bold text-white">Set New Password</h1>
-          <p className="text-xs text-slate-400">All existing active sessions will be invalidated after reset.</p>
+          <KeyRound className="mx-auto h-8 w-8 text-[#172C4B]" />
+          <h1 className="text-xl font-bold text-[#171717]">Set New Password</h1>
+          <p className="text-xs text-[#404040]">All existing active sessions will be invalidated after reset.</p>
         </div>
         <ErrorAlert message={error} />
         <SuccessAlert message={success} />
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs text-slate-300 mb-1">Reset Token</label>
+            <label className="block text-xs font-semibold text-[#171717] mb-1">Reset Token</label>
             <input
               type="text"
               required
               value={token}
               onChange={(e) => setToken(e.target.value)}
               placeholder="Paste token from email"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 font-mono text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 font-mono text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-300 mb-1">New Password (10+ chars, Aa1!)</label>
+            <label className="block text-xs font-semibold text-[#171717] mb-1">New Password (10+ chars, Aa1!)</label>
             <input
               type="password"
               required
               minLength={10}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-300 mb-1">Confirm New Password</label>
+            <label className="block text-xs font-semibold text-[#171717] mb-1">Confirm New Password</label>
             <input
               type="password"
               required
               minLength={10}
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-sm text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
           </div>
           <button
             type="submit"
             disabled={submitting}
-            className="w-full cursor-pointer rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+            className="w-full cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#243E60] disabled:opacity-50"
           >
             {submitting ? "Updating..." : "Update Password"}
           </button>
         </form>
         <div className="text-center text-xs">
-          <Link to="/login" className="text-cyan-400 hover:underline">Return to Sign In</Link>
+          <Link to="/login" className="text-[#171717] font-semibold hover:underline">Return to Sign In</Link>
         </div>
       </div>
     </div>

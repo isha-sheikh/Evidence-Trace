@@ -133,9 +133,9 @@ export function EvidenceVaultPage() {
         canRegister && (
           <Link
             to={caseFilter ? `/evidence/register?caseId=${caseFilter}` : "/evidence/register"}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#172C4B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#243E60] dark:bg-white dark:text-[#14243D]"
           >
-            <FilePlus2 className="h-4 w-4" /> Register Evidence
+            <FilePlus2 className="h-4 w-4 text-[#B99A63] dark:text-[#172C4B]" /> Register Evidence
           </Link>
         )
       }
@@ -146,7 +146,7 @@ export function EvidenceVaultPage() {
       <Card className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#404040] dark:text-[#9CB6D0]" />
             <input
               type="text"
               value={search}
@@ -155,7 +155,7 @@ export function EvidenceVaultPage() {
                 setPage(0);
               }}
               placeholder="Search code, title, filename, location, SHA-256..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 pl-9 pr-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] pl-9 pr-3 py-2 text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
           </div>
           <select
@@ -166,7 +166,7 @@ export function EvidenceVaultPage() {
               setPage(0);
               setParams(val ? { caseId: val } : {});
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+            className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           >
             <option value="">All Authorized Cases</option>
             {cases.map((c) => (
@@ -181,7 +181,7 @@ export function EvidenceVaultPage() {
               setTypeFilter(e.target.value);
               setPage(0);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+            className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           >
             {EVIDENCE_TYPES.map((t) => (
               <option key={t.value || "all"} value={t.value}>
@@ -191,14 +191,14 @@ export function EvidenceVaultPage() {
           </select>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
           <select
             value={classificationFilter}
             onChange={(e) => {
               setClassificationFilter(e.target.value);
               setPage(0);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+            className="et-input w-full min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           >
             <option value="">All Classifications</option>
             <option value="original">Original Evidence (G0)</option>
@@ -210,7 +210,7 @@ export function EvidenceVaultPage() {
               setDispositionFilter(e.target.value);
               setPage(0);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+            className="et-input w-full min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           >
             <option value="">All Dispositions</option>
             <option value="ACTIVE">ACTIVE</option>
@@ -224,7 +224,7 @@ export function EvidenceVaultPage() {
               setSortBy(e.target.value);
               setPage(0);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+            className="et-input w-full min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           >
             <option value="created_at">Sort by: Registration Date</option>
             <option value="evidence_code">Sort by: Evidence Code</option>
@@ -238,7 +238,7 @@ export function EvidenceVaultPage() {
               setSortDir(e.target.value as "asc" | "desc");
               setPage(0);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+            className="et-input w-full min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           >
             <option value="desc">Order: Descending</option>
             <option value="asc">Order: Ascending</option>
@@ -256,7 +256,7 @@ export function EvidenceVaultPage() {
             canRegister && (
               <Link
                 to="/evidence/register"
-                className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950"
+                className="rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60]"
               >
                 Register Evidence
               </Link>
@@ -266,13 +266,13 @@ export function EvidenceVaultPage() {
       ) : (
         <div className="space-y-3">
           {items.map((ev) => (
-            <Card key={ev.id} className="space-y-3">
+            <Card key={ev.id} className="space-y-3 transition hover:border-[#243E60]">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       to={`/evidence/${ev.id}`}
-                      className="font-mono text-xs font-semibold text-cyan-300 hover:underline"
+                      className="font-mono text-xs font-bold text-[#202020] dark:text-[#9CB6D0] hover:underline"
                     >
                       {ev.evidence_code}
                     </Link>
@@ -286,51 +286,51 @@ export function EvidenceVaultPage() {
                       <Badge variant="slate">{ev.disposition_status}</Badge>
                     )}
                   </div>
-                  <h3 className="text-sm font-semibold text-white">{ev.title}</h3>
+                  <h3 className="text-sm font-semibold text-[#171717] dark:text-white">{ev.title}</h3>
                 </div>
                 <ModeBadge mode={ev.blockchain_mode} />
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#404040] dark:text-[#C6D0DB]">
                 <HashPill hash={ev.sha256_hash} label="SHA-256:" />
-                <div>
-                  Case: <span className="font-mono text-slate-100">{ev.case_number || ev.case_id}</span>
+                <div className="break-all">
+                  Case: <span className="font-mono font-semibold text-[#202020] dark:text-white">{ev.case_number || ev.case_id}</span>
                 </div>
-                <div>
-                  File: <span className="text-slate-100">{ev.original_filename}</span> ({formatBytes(ev.file_size_bytes)})
+                <div className="break-all">
+                  File: <span className="font-medium text-[#202020] dark:text-white">{ev.original_filename}</span> ({formatBytes(ev.file_size_bytes)})
                 </div>
-                <div>
-                  Location: <span className="text-cyan-200">{ev.storage_location || "Digital Vault"}</span>
+                <div className="break-words">
+                  Location: <span className="font-medium text-[#404040] dark:text-[#CBD5E1]">{ev.storage_location || "Digital Vault"}</span>
                 </div>
-                <div>
-                  Custodian: <span className="text-teal-300">{ev.current_custodian_name || ev.current_custodian_id}</span>
+                <div className="break-words">
+                  Custodian: <span className="font-medium text-[#333333] dark:text-[#B99A63]">{ev.current_custodian_name || ev.current_custodian_id}</span>
                 </div>
-                <div className="text-slate-400">{formatDateTime(ev.created_at)}</div>
+                <div className="text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(ev.created_at)}</div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2.5">
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#EAF0F6] dark:border-[#9CB6D0]/20 pt-2.5">
                 <Link
                   to={`/evidence/${ev.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#172C4B] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#243E60] dark:bg-[#EAF0F6] dark:text-[#14243D]"
                 >
                   <Eye className="h-3.5 w-3.5" /> Inspect &amp; Manage
                 </Link>
                 <Link
                   to={`/lineage/${ev.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-teal-500/30 bg-teal-500/10 px-2.5 py-1 text-xs font-medium text-teal-200 hover:bg-teal-500/20"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#9CB6D0] bg-[#EAF0F6] px-2.5 py-1 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                 >
                   <GitBranch className="h-3.5 w-3.5" /> Lineage
                 </Link>
                 <Link
                   to={`/verify?evidenceId=${ev.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-950/40 dark:text-emerald-200"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" /> Verify Hash
                 </Link>
                 <button
                   type="button"
                   onClick={() => void handleDownload(ev)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-400 hover:text-cyan-200"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#C6D0DB] bg-white px-2.5 py-1 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                 >
                   <Download className="h-3.5 w-3.5" /> Download
                 </button>
@@ -339,7 +339,7 @@ export function EvidenceVaultPage() {
           ))}
 
           {totalCount > PAGE_SIZE && (
-            <div className="flex items-center justify-between pt-2 text-xs text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-[#404040] dark:text-[#C6D0DB]">
               <span>
                 Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, totalCount)} of {totalCount} records
               </span>
@@ -348,18 +348,18 @@ export function EvidenceVaultPage() {
                   type="button"
                   disabled={page === 0}
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  className="cursor-pointer rounded border border-slate-700 px-3 py-1.5 text-slate-200 disabled:opacity-40"
+                  className="cursor-pointer rounded border border-[#C6D0DB] bg-white px-3 py-1.5 text-[#171717] disabled:opacity-50 dark:border-[#9CB6D0]/30 dark:bg-[#172C4B] dark:text-white"
                 >
                   Previous
                 </button>
-                <span className="px-2 py-1.5 font-mono">
+                <span className="px-2 py-1.5 font-mono text-[#262626] dark:text-[#EAF0F6]">
                   Page {page + 1} / {totalPages}
                 </span>
                 <button
                   type="button"
                   disabled={page + 1 >= totalPages}
                   onClick={() => setPage((p) => p + 1)}
-                  className="cursor-pointer rounded border border-slate-700 px-3 py-1.5 text-slate-200 disabled:opacity-40"
+                  className="cursor-pointer rounded border border-[#C6D0DB] bg-white px-3 py-1.5 text-[#171717] disabled:opacity-50 dark:border-[#9CB6D0]/30 dark:bg-[#172C4B] dark:text-white"
                 >
                   Next
                 </button>

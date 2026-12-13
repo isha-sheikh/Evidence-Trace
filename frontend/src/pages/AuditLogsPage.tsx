@@ -136,28 +136,28 @@ export function AuditLogsPage() {
           <button
             type="button"
             onClick={() => void handleAuditCertificate(false)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#172C4B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#243E60] dark:bg-white dark:text-[#14243D]"
           >
-            <FileText className="h-3.5 w-3.5" /> Audit Certificate (PDF)
+            <FileText className="h-3.5 w-3.5 text-[#B99A63] dark:text-[#172C4B]" /> Audit Certificate (PDF)
           </button>
           <button
             type="button"
             onClick={() => void handleAuditCertificate(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
           >
             <Printer className="h-3.5 w-3.5" /> Open / Print PDF
           </button>
           <button
             type="button"
             onClick={() => void handleExport("csv")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C6D0DB] bg-white px-3 py-2 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
           >
             <Download className="h-3.5 w-3.5" /> Export CSV
           </button>
           <button
             type="button"
             onClick={() => void handleExport("json")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-500/15 px-3 py-2 text-xs font-medium text-teal-200 hover:bg-teal-500/25"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#9CB6D0] bg-[#EAF0F6] px-3 py-2 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#243E60] dark:text-white"
           >
             <FileJson className="h-3.5 w-3.5" /> Export JSON
           </button>
@@ -173,8 +173,8 @@ export function AuditLogsPage() {
             onClick={() => setTab("access")}
             className={`cursor-pointer rounded-lg border px-3.5 py-2 text-xs font-semibold ${
               tab === "access"
-                ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
-                : "border-slate-700 bg-slate-900/60 text-slate-400 hover:text-white"
+                ? "border-[#172C4B] bg-[#172C4B] text-white"
+                : "border-[#C6D0DB] bg-white text-[#333333] hover:text-[#171717] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#C6D0DB]"
             }`}
           >
             Evidence Access Logs
@@ -184,11 +184,11 @@ export function AuditLogsPage() {
             onClick={() => setTab("security")}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold ${
               tab === "security"
-                ? "border-teal-400 bg-teal-500/20 text-teal-200"
-                : "border-slate-700 bg-slate-900/60 text-slate-400 hover:text-white"
+                ? "border-[#B99A63] bg-[#172C4B] text-white"
+                : "border-[#C6D0DB] bg-white text-[#333333] hover:text-[#171717] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#C6D0DB]"
             }`}
           >
-            <ShieldAlert className="h-3.5 w-3.5" /> Case &amp; Security Audit Logs
+            <ShieldAlert className="h-3.5 w-3.5 text-[#B99A63]" /> Case &amp; Security Audit Logs
           </button>
         </div>
       </div>
@@ -203,8 +203,8 @@ export function AuditLogsPage() {
                 onClick={() => setActionFilter(act)}
                 className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                   actionFilter === act
-                    ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
-                    : "border-slate-700 bg-slate-900/60 text-slate-400 hover:text-white"
+                    ? "border-[#172C4B] bg-[#172C4B] text-white"
+                    : "border-[#C6D0DB] bg-white text-[#333333] hover:border-[#172C4B] hover:text-[#171717] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#C6D0DB]"
                 }`}
               >
                 {act || "ALL ACTIONS"}
@@ -212,12 +212,12 @@ export function AuditLogsPage() {
             ))}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex w-full lg:w-auto flex-col sm:flex-row flex-wrap gap-2">
             <select
               value={caseFilter}
               onChange={(e) => setCaseFilter(e.target.value)}
               aria-label="Filter PDF Certificate by Case"
-              className="min-w-[200px] rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input w-full sm:w-auto sm:min-w-[200px] min-w-0 rounded-lg border border-[#C6D0DB] bg-white px-3 py-1.5 text-xs text-[#171717] focus:border-[#172C4B] focus:outline-none"
             >
               <option value="">All Cases (PDF Scope)</option>
               {caseList.map((c) => (
@@ -229,7 +229,7 @@ export function AuditLogsPage() {
             <select
               value={evidenceFilter}
               onChange={(e) => setEvidenceFilter(e.target.value)}
-              className="min-w-[240px] rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input w-full sm:w-auto sm:min-w-[240px] min-w-0 rounded-lg border border-[#C6D0DB] bg-white px-3 py-1.5 text-xs text-[#171717] focus:border-[#172C4B] focus:outline-none"
             >
               <option value="">All Evidence Artifacts</option>
               {evidenceList.map((ev) => (
@@ -249,8 +249,8 @@ export function AuditLogsPage() {
               onClick={() => setOutcomeFilter(out)}
               className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                 outcomeFilter === out
-                  ? "border-teal-400 bg-teal-500/20 text-teal-200"
-                  : "border-slate-700 bg-slate-900/60 text-slate-400 hover:text-white"
+                  ? "border-[#B99A63] bg-[#172C4B] text-white"
+                  : "border-[#C6D0DB] bg-white text-[#333333] hover:border-[#172C4B] hover:text-[#171717] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#C6D0DB]"
               }`}
             >
               {out || "ALL OUTCOMES"}
@@ -268,41 +268,68 @@ export function AuditLogsPage() {
             description="Access events appear automatically whenever evidence is viewed, downloaded, derived, transferred, or exported."
           />
         ) : (
-          <Card className="overflow-x-auto p-0">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/70 text-slate-400 uppercase">
-                <tr>
-                  <th className="px-4 py-3">Timestamp</th>
-                  <th className="px-4 py-3">Action</th>
-                  <th className="px-4 py-3">Evidence</th>
-                  <th className="px-4 py-3">Analyst</th>
-                  <th className="px-4 py-3">Source IP</th>
-                  <th className="px-4 py-3">Blockchain TX</th>
-                  <th className="px-4 py-3">Mode</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {logs.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-900/40">
-                    <td className="px-4 py-3 text-slate-300 whitespace-nowrap">{formatDateTime(row.created_at)}</td>
-                    <td className="px-4 py-3">
+          <Card className="p-0 overflow-hidden">
+            <div className="md:hidden divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+              {logs.map((row) => (
+                <div key={`m-acc-${row.id}`} className="p-4 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
                       <Badge variant={row.action === "DERIVE" ? "teal" : row.action === "TRANSFER" ? "amber" : "cyan"}>
                         {row.action}
                       </Badge>
-                    </td>
-                    <td className="px-4 py-3 font-mono">
-                      <Link to={`/evidence/${row.evidence_id}`} className="text-cyan-300 hover:underline">
+                      <Link to={`/evidence/${row.evidence_id}`} className="font-mono font-semibold text-[#202020] dark:text-[#9CB6D0] hover:underline">
                         {row.evidence_code || row.evidence_id.slice(0, 8)}
                       </Link>
-                    </td>
-                    <td className="px-4 py-3 text-slate-200">{row.user_name || row.user_email}</td>
-                    <td className="px-4 py-3 font-mono text-slate-400">{row.ip_address || "—"}</td>
-                    <td className="px-4 py-3 font-mono text-slate-400">{row.blockchain_tx_id || "—"}</td>
-                    <td className="px-4 py-3"><ModeBadge mode={row.blockchain_mode} /></td>
+                    </div>
+                    <ModeBadge mode={row.blockchain_mode} />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[#404040] dark:text-[#C6D0DB]">
+                    <div className="break-words">Analyst: <span className="font-medium text-[#171717] dark:text-white">{row.user_name || row.user_email}</span></div>
+                    <div className="font-mono text-[#262626] dark:text-[#CBD5E1]">IP: {row.ip_address || "—"}</div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#404040] dark:text-[#CBD5E1]">
+                    <span className="font-mono text-[#202020] dark:text-[#B99A63] break-all">TX: {row.blockchain_tx_id || "—"}</span>
+                    <span>{formatDateTime(row.created_at)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="et-table-head border-b border-[#C6D0DB] bg-[#EAF0F6] text-[#171717] uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Timestamp</th>
+                    <th className="px-4 py-3">Action</th>
+                    <th className="px-4 py-3">Evidence</th>
+                    <th className="px-4 py-3">Analyst</th>
+                    <th className="px-4 py-3">Source IP</th>
+                    <th className="px-4 py-3">Blockchain TX</th>
+                    <th className="px-4 py-3">Mode</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+                  {logs.map((row) => (
+                    <tr key={row.id} className="hover:bg-[#F6F8FB] dark:hover:bg-white/5">
+                      <td className="px-4 py-3 text-[#404040] dark:text-[#CBD5E1] whitespace-nowrap">{formatDateTime(row.created_at)}</td>
+                      <td className="px-4 py-3">
+                        <Badge variant={row.action === "DERIVE" ? "teal" : row.action === "TRANSFER" ? "amber" : "cyan"}>
+                          {row.action}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 font-mono">
+                        <Link to={`/evidence/${row.evidence_id}`} className="font-semibold text-[#202020] dark:text-[#9CB6D0] hover:underline">
+                          {row.evidence_code || row.evidence_id.slice(0, 8)}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 text-[#262626] dark:text-white">{row.user_name || row.user_email}</td>
+                      <td className="px-4 py-3 font-mono text-[#262626] dark:text-[#CBD5E1]">{row.ip_address || "—"}</td>
+                      <td className="px-4 py-3 font-mono text-[#202020] dark:text-[#B99A63]">{row.blockchain_tx_id || "—"}</td>
+                      <td className="px-4 py-3"><ModeBadge mode={row.blockchain_mode} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         )
       ) : securityLogs.length === 0 ? (
@@ -311,38 +338,62 @@ export function AuditLogsPage() {
           description="Authorized case, custody, verification, authentication, and administrative audit events appear here."
         />
       ) : (
-        <Card className="overflow-x-auto p-0">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 bg-slate-950/70 text-slate-400 uppercase">
-              <tr>
-                <th className="px-4 py-3">Timestamp</th>
-                <th className="px-4 py-3">Event Type</th>
-                <th className="px-4 py-3">Outcome</th>
-                <th className="px-4 py-3">Actor</th>
-                <th className="px-4 py-3">Entity</th>
-                <th className="px-4 py-3">IP Address</th>
-                <th className="px-4 py-3">TX</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70">
-              {securityLogs.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-900/40">
-                  <td className="px-4 py-3 text-slate-300 whitespace-nowrap">{formatDateTime(s.created_at)}</td>
-                  <td className="px-4 py-3 font-mono text-cyan-300">{s.event_type}</td>
-                  <td className="px-4 py-3">
-                    <Badge variant={s.outcome === "SUCCESS" ? "emerald" : "red"}>{s.outcome}</Badge>
-                  </td>
-                  <td className="px-4 py-3 text-slate-200">{s.actor_email}</td>
-                  <td className="px-4 py-3 font-mono text-slate-400">
-                    {s.entity_type}
+        <Card className="p-0 overflow-hidden">
+          <div className="md:hidden divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+            {securityLogs.map((s) => (
+              <div key={`m-sec-${s.id}`} className="p-4 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-[#171717] dark:text-[#9CB6D0] break-all">{s.event_type}</span>
+                  <Badge variant={s.outcome === "SUCCESS" ? "emerald" : "red"}>{s.outcome}</Badge>
+                </div>
+                <div className="text-[#262626] dark:text-white break-all">{s.actor_email}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#404040] dark:text-[#C6D0DB]">
+                  <span>
+                    Entity: {s.entity_type}
                     {s.entity_id ? `:${s.entity_id.slice(0, 8)}` : ""}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-slate-400">{s.ip_address || "—"}</td>
-                  <td className="px-4 py-3 font-mono text-slate-400">{s.blockchain_tx_id || "—"}</td>
+                  </span>
+                  <span>IP: {s.ip_address || "—"}</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#404040] dark:text-[#CBD5E1]">
+                  <span className="font-mono text-[#202020] dark:text-[#B99A63] break-all">TX: {s.blockchain_tx_id || "—"}</span>
+                  <span>{formatDateTime(s.created_at)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="et-table-head border-b border-[#C6D0DB] bg-[#EAF0F6] text-[#171717] uppercase">
+                <tr>
+                  <th className="px-4 py-3">Timestamp</th>
+                  <th className="px-4 py-3">Event Type</th>
+                  <th className="px-4 py-3">Outcome</th>
+                  <th className="px-4 py-3">Actor</th>
+                  <th className="px-4 py-3">Entity</th>
+                  <th className="px-4 py-3">IP Address</th>
+                  <th className="px-4 py-3">TX</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+                {securityLogs.map((s) => (
+                  <tr key={s.id} className="hover:bg-[#F6F8FB] dark:hover:bg-white/5">
+                    <td className="px-4 py-3 text-[#404040] dark:text-[#CBD5E1] whitespace-nowrap">{formatDateTime(s.created_at)}</td>
+                    <td className="px-4 py-3 font-mono font-semibold text-[#171717] dark:text-[#9CB6D0]">{s.event_type}</td>
+                    <td className="px-4 py-3">
+                      <Badge variant={s.outcome === "SUCCESS" ? "emerald" : "red"}>{s.outcome}</Badge>
+                    </td>
+                    <td className="px-4 py-3 text-[#262626] dark:text-white">{s.actor_email}</td>
+                    <td className="px-4 py-3 font-mono text-[#262626] dark:text-[#CBD5E1]">
+                      {s.entity_type}
+                      {s.entity_id ? `:${s.entity_id.slice(0, 8)}` : ""}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[#262626] dark:text-[#CBD5E1]">{s.ip_address || "—"}</td>
+                    <td className="px-4 py-3 font-mono text-[#202020] dark:text-[#B99A63]">{s.blockchain_tx_id || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       )}
     </AppShell>

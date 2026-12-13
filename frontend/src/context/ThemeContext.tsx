@@ -2,9 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useAuth } from "./AuthContext";
 import { api } from "../lib/api";
 
-export type ThemeMode = "dark" | "light";
+export type ThemeMode = "light" | "dark";
 
 const THEME_STORAGE_KEY = "evidencetrace_theme";
+const THEME_EXPLICIT_KEY = "evidencetrace_theme_v2_chosen";
 
 interface ThemeContextValue {
   theme: ThemeMode;
@@ -22,12 +23,15 @@ function applyDocumentTheme(mode: ThemeMode) {
 
 function getInitialTheme(): ThemeMode {
   try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return saved;
+    const explicit = localStorage.getItem(THEME_EXPLICIT_KEY);
+    if (explicit) {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") return saved;
+    }
   } catch {
     // ignore storage errors
   }
-  return "dark";
+  return "light";
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -39,7 +43,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
-    if (user?.theme_preference === "light" || user?.theme_preference === "dark") {
+    let explicit = false;
+    try {
+      explicit = Boolean(localStorage.getItem(THEME_EXPLICIT_KEY));
+    } catch {
+      explicit = false;
+    }
+    if (explicit && (user?.theme_preference === "light" || user?.theme_preference === "dark")) {
       setThemeState(user.theme_preference);
       try {
         localStorage.setItem(THEME_STORAGE_KEY, user.theme_preference);
@@ -56,6 +66,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       applyDocumentTheme(next);
       try {
         localStorage.setItem(THEME_STORAGE_KEY, next);
+        localStorage.setItem(THEME_EXPLICIT_KEY, "1");
       } catch {
         // ignore
       }

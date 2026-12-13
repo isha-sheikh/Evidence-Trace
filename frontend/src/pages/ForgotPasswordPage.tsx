@@ -51,12 +51,12 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050a14] forensic-grid-bg flex items-center justify-center p-4">
-      <div className="forensic-card w-full max-w-md rounded-2xl p-7 space-y-5">
+    <div className="min-h-screen et-auth-backdrop flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-2xl border border-[#C6D0DB] bg-white/95 p-5 sm:p-7 space-y-5 shadow-[0_24px_60px_rgba(20,36,61,0.28)] backdrop-blur-md">
         <div className="text-center space-y-2">
-          <KeyRound className="mx-auto h-8 w-8 text-cyan-400" />
-          <h1 className="text-xl font-bold text-white">Reset Password</h1>
-          <p className="text-xs text-slate-400">Enter your account email to receive a single-use reset link.</p>
+          <KeyRound className="mx-auto h-8 w-8 text-[#172C4B]" />
+          <h1 className="text-xl font-bold text-[#171717]">Reset Password</h1>
+          <p className="text-xs text-[#404040]">Enter your account email to receive a single-use reset link.</p>
         </div>
         <ErrorAlert message={error} />
         <SuccessAlert message={success} />
@@ -67,41 +67,41 @@ export function ForgotPasswordPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="investigator@lab.org"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
+            className="w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3.5 py-2.5 text-sm text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
           />
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#172C4B] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#243E60] disabled:opacity-50"
           >
-            <Mail className="h-4 w-4" />
+            <Mail className="h-4 w-4 text-[#B99A63]" />
             {submitting ? "Sending..." : "Send Reset Instructions"}
           </button>
         </form>
 
         {devOutbox !== null && devOutbox.length > 0 && (
-          <div className="rounded-xl border border-amber-500/35 bg-amber-950/25 p-3.5 space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
+          <div className="rounded-xl border border-[#B99A63]/55 bg-[#F6F8FB] p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#171717]">
               <span className="flex items-center gap-1.5">
-                <Terminal className="h-3.5 w-3.5" /> Local Dev Outbox Reset Token
+                <Terminal className="h-3.5 w-3.5 text-[#7A5E2E]" /> Local Dev Outbox Reset Token
               </span>
               <button
                 type="button"
                 onClick={() => void loadDevOutbox(email)}
-                className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-amber-200 hover:underline"
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#333333] hover:underline"
               >
                 <RefreshCw className="h-3 w-3" /> Refresh
               </button>
             </div>
             {devOutbox.slice(0, 1).map((item) => (
-              <div key={item.id} className="rounded border border-slate-800 bg-slate-950/80 p-2 text-[11px] space-y-1.5">
-                <div className="text-slate-300 truncate">{item.to}</div>
+              <div key={item.id} className="rounded border border-[#C6D0DB] bg-white p-2 text-[11px] space-y-1.5">
+                <div className="text-[#171717] truncate">{item.to}</div>
                 {item.token && (
-                  <div className="flex items-center justify-between gap-2">
-                    <code className="truncate font-mono text-cyan-300">{item.token}</code>
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <code className="flex-1 min-w-0 truncate font-mono text-[#202020]">{item.token}</code>
                     <Link
                       to={`/reset-password?token=${encodeURIComponent(item.token)}`}
-                      className="shrink-0 rounded bg-cyan-500/20 border border-cyan-400/40 px-2 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/30"
+                      className="shrink-0 rounded bg-[#172C4B] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#243E60]"
                     >
                       Open Reset Form
                     </Link>
@@ -112,9 +112,9 @@ export function ForgotPasswordPage() {
           </div>
         )}
 
-        <div className="text-center text-xs text-slate-400 flex justify-between">
-          <Link to="/login" className="text-cyan-400 hover:underline">Back to Sign In</Link>
-          <Link to="/reset-password" className="text-teal-400 hover:underline">Have a reset token?</Link>
+        <div className="text-center text-xs text-[#404040] flex flex-wrap justify-between gap-2">
+          <Link to="/login" className="text-[#171717] font-semibold hover:underline">Back to Sign In</Link>
+          <Link to="/reset-password" className="text-[#333333] hover:underline">Have a reset token?</Link>
         </div>
       </div>
     </div>

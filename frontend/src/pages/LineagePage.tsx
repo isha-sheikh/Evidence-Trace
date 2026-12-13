@@ -170,14 +170,14 @@ export function LineagePage() {
             <button
               type="button"
               onClick={() => void handleExportProvenance("pdf")}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#172C4B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#243E60] dark:bg-white dark:text-[#14243D]"
             >
-              <FileOutput className="h-3.5 w-3.5" /> Export Provenance (PDF)
+              <FileOutput className="h-3.5 w-3.5 text-[#B99A63] dark:text-[#172C4B]" /> Export Provenance (PDF)
             </button>
             <button
               type="button"
               onClick={() => void handleExportProvenance("json")}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-500/15 px-3 py-2 text-xs font-medium text-teal-200 hover:bg-teal-500/25"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C6D0DB] bg-white px-3 py-2 text-xs font-medium text-[#172C4B] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
             >
               JSON Bundle
             </button>
@@ -196,7 +196,7 @@ export function LineagePage() {
           description="Register original evidence first to visualize and expand its derivative provenance graph."
           action={
             canWrite && (
-              <Link to="/evidence/register" className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950">
+              <Link to="/evidence/register" className="rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60]">
                 Register Evidence
               </Link>
             )
@@ -204,21 +204,21 @@ export function LineagePage() {
         />
       ) : (
         <div className="space-y-6">
-          <Card className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+          <Card className="flex flex-col md:flex-row md:items-center gap-3">
+            <div className="relative w-full md:flex-1 min-w-0">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#404040] dark:text-[#9CB6D0]" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter artifacts by code or title..."
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 pl-9 pr-3 py-2 text-xs text-white"
+                className="et-input w-full rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] pl-9 pr-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
               />
             </div>
             <select
               value={selectedRootId}
               onChange={(e) => setSelectedRootId(e.target.value)}
-              className="flex-1 min-w-[260px] rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+              className="et-input w-full md:flex-1 min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
             >
               {filtered.map((ev) => (
                 <option key={ev.id} value={ev.id}>
@@ -231,8 +231,8 @@ export function LineagePage() {
           {graph && (
             <>
               {graph.warnings && graph.warnings.length > 0 && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs text-amber-200">
-                  <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-[#B99A63]/55 bg-[#B99A63]/10 px-4 py-3 text-xs text-[#171717] dark:text-[#EAF0F6]">
+                  <AlertTriangle className="h-4 w-4 text-[#7A5E2E] dark:text-[#B99A63] shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <div className="font-semibold">Lineage Integrity Notice</div>
                     {graph.warnings.map((w, idx) => (
@@ -261,7 +261,7 @@ export function LineagePage() {
                       <Badge variant={selectedNode.generation === 0 ? "teal" : "cyan"}>
                         {selectedNode.evidence_code} • Generation {selectedNode.generation}
                       </Badge>
-                      <span className="text-sm font-semibold text-white">{selectedNode.title}</span>
+                      <span className="text-sm font-semibold text-[#171717] dark:text-white">{selectedNode.title}</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       {canWrite && selectedNode.generation > 0 && (
@@ -275,79 +275,102 @@ export function LineagePage() {
                             setDerivOp("Derivative Artifact Revision");
                             setDerivPurpose(selectedNode.purpose);
                           }}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#9CB6D0] bg-[#EAF0F6] px-2.5 py-1 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#243E60] dark:text-white"
                         >
                           <RefreshCw className="h-3 w-3" /> Revise This Version
                         </button>
                       )}
-                      <Link to={`/evidence/${selectedNode.id}`} className="text-xs text-cyan-400 hover:underline">
+                      <Link to={`/evidence/${selectedNode.id}`} className="text-xs font-semibold text-[#171717] dark:text-[#9CB6D0] hover:underline">
                         Open Full Artifact Details →
                       </Link>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-4 text-xs text-slate-300">
+                  <div className="flex flex-wrap gap-3 sm:gap-4 text-xs text-[#404040] dark:text-[#C6D0DB]">
                     <HashPill hash={selectedNode.sha256_hash} label="SHA-256:" />
-                    <div>Operation: <span className="text-cyan-300">{selectedNode.derivation_operation || "Original Acquisition"}</span></div>
-                    <div>Analyst: <span className="text-slate-200">{selectedNode.registered_by_name || selectedNode.registered_by_id}</span></div>
-                    <div>Ledger TX: <span className="font-mono text-cyan-300">{selectedNode.blockchain_tx_id || "—"}</span></div>
-                    <div>Created: {formatDateTime(selectedNode.created_at)}</div>
+                    <div className="break-words">Operation: <span className="font-medium text-[#171717] dark:text-[#EAF0F6]">{selectedNode.derivation_operation || "Original Acquisition"}</span></div>
+                    <div className="break-words">Analyst: <span className="font-medium text-[#171717] dark:text-white">{selectedNode.registered_by_name || selectedNode.registered_by_id}</span></div>
+                    <div className="break-all">Ledger TX: <span className="font-mono font-medium text-[#202020] dark:text-[#B99A63]">{selectedNode.blockchain_tx_id || "—"}</span></div>
+                    <div className="text-[#404040] dark:text-[#CBD5E1]">Created: {formatDateTime(selectedNode.created_at)}</div>
                   </div>
                 </Card>
               )}
 
               {graph.edges.length > 0 && (
-                <Card className="overflow-x-auto p-0">
-                  <div className="border-b border-slate-800 px-5 py-3 text-sm font-semibold text-white">
+                <Card className="p-0 overflow-hidden">
+                  <div className="border-b border-[#C6D0DB] dark:border-[#9CB6D0]/20 px-4 sm:px-5 py-3 text-sm font-semibold text-[#171717] dark:text-white">
                     Provenance Transformation Edges (Parent Hash + Child Hash + Operation + Analyst + Timestamp)
                   </div>
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-800 bg-slate-950/70 text-slate-400 uppercase">
-                      <tr>
-                        <th className="px-4 py-2.5">Operation</th>
-                        <th className="px-4 py-2.5">Tool &amp; Version</th>
-                        <th className="px-4 py-2.5">Parent Hash</th>
-                        <th className="px-4 py-2.5">Child Hash</th>
-                        <th className="px-4 py-2.5">Analyst</th>
-                        <th className="px-4 py-2.5">Blockchain TX</th>
-                        <th className="px-4 py-2.5">Timestamp</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/70">
-                      {graph.edges.map((edge) => (
-                        <tr key={edge.id} className="hover:bg-slate-900/40">
-                          <td className="px-4 py-2.5">
-                            <Badge variant="teal">{edge.operation}</Badge>
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-slate-300">
-                            {edge.tool_name} v{edge.tool_version}
-                          </td>
-                          <td className="px-4 py-2.5"><HashPill hash={edge.parent_hash} /></td>
-                          <td className="px-4 py-2.5"><HashPill hash={edge.child_hash} /></td>
-                          <td className="px-4 py-2.5 text-slate-200">{edge.performed_by_name || edge.performed_by_id}</td>
-                          <td className="px-4 py-2.5 font-mono text-cyan-300">{edge.blockchain_tx_id || "—"}</td>
-                          <td className="px-4 py-2.5 text-slate-400 whitespace-nowrap">{formatDateTime(edge.created_at)}</td>
+                  <div className="md:hidden divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+                    {graph.edges.map((edge) => (
+                      <div key={`m-edge-${edge.id}`} className="p-4 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Badge variant="teal">{edge.operation}</Badge>
+                          <span className="text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(edge.created_at)}</span>
+                        </div>
+                        <div className="font-mono text-[#333333] dark:text-[#C6D0DB]">
+                          Tool: {edge.tool_name} v{edge.tool_version} • Analyst:{" "}
+                          <span className="font-sans font-medium text-[#171717] dark:text-white">{edge.performed_by_name || edge.performed_by_id}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <HashPill hash={edge.parent_hash} label="Parent:" />
+                          <HashPill hash={edge.child_hash} label="Child:" />
+                        </div>
+                        <div className="font-mono text-[11px] text-[#202020] dark:text-[#B99A63] break-all">
+                          TX: {edge.blockchain_tx_id || "—"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="et-table-head border-b border-[#C6D0DB] bg-[#EAF0F6] text-[#171717] uppercase">
+                        <tr>
+                          <th className="px-4 py-2.5">Operation</th>
+                          <th className="px-4 py-2.5">Tool &amp; Version</th>
+                          <th className="px-4 py-2.5">Parent Hash</th>
+                          <th className="px-4 py-2.5">Child Hash</th>
+                          <th className="px-4 py-2.5">Analyst</th>
+                          <th className="px-4 py-2.5">Blockchain TX</th>
+                          <th className="px-4 py-2.5">Timestamp</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[#EAF0F6] dark:divide-[#9CB6D0]/15">
+                        {graph.edges.map((edge) => (
+                          <tr key={edge.id} className="hover:bg-[#F6F8FB] dark:hover:bg-white/5">
+                            <td className="px-4 py-2.5">
+                              <Badge variant="teal">{edge.operation}</Badge>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-[#262626] dark:text-[#C6D0DB]">
+                              {edge.tool_name} v{edge.tool_version}
+                            </td>
+                            <td className="px-4 py-2.5"><HashPill hash={edge.parent_hash} /></td>
+                            <td className="px-4 py-2.5"><HashPill hash={edge.child_hash} /></td>
+                            <td className="px-4 py-2.5 text-[#262626] dark:text-white">{edge.performed_by_name || edge.performed_by_id}</td>
+                            <td className="px-4 py-2.5 font-mono text-[#202020] dark:text-[#B99A63]">{edge.blockchain_tx_id || "—"}</td>
+                            <td className="px-4 py-2.5 text-[#404040] dark:text-[#CBD5E1] whitespace-nowrap">{formatDateTime(edge.created_at)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </Card>
               )}
 
               {canWrite && (
                 <Card>
                   <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                      <GitBranch className="h-4 w-4 text-cyan-400" />
+                    <h2 className="text-sm font-semibold text-[#171717] dark:text-white flex items-center gap-2">
+                      <GitBranch className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" />
                       {formMode === "revise" ? "Create Revised Derivative Version (Previous Version Preserved)" : "Register New Derivative Artifact"}
                     </h2>
                     <div className="flex gap-2">
                       <button
                         type="button"
                         onClick={() => setFormMode("derive")}
-                        className={`cursor-pointer rounded-md border px-2.5 py-1 text-xs ${
+                        className={`cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium ${
                           formMode === "derive"
-                            ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
-                            : "border-slate-700 text-slate-400 hover:text-white"
+                            ? "border-[#172C4B] bg-[#172C4B] text-white"
+                            : "border-[#C6D0DB] bg-white text-[#333333] hover:text-[#171717] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#C6D0DB]"
                         }`}
                       >
                         New Derivative
@@ -356,10 +379,10 @@ export function LineagePage() {
                         type="button"
                         disabled={!selectedParentNode || selectedParentNode.generation === 0}
                         onClick={() => setFormMode("revise")}
-                        className={`cursor-pointer rounded-md border px-2.5 py-1 text-xs disabled:opacity-40 ${
+                        className={`cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
                           formMode === "revise"
-                            ? "border-teal-400 bg-teal-500/20 text-teal-200"
-                            : "border-slate-700 text-slate-400 hover:text-white"
+                            ? "border-[#B99A63] bg-[#172C4B] text-white"
+                            : "border-[#C6D0DB] bg-white text-[#333333] hover:text-[#171717] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#C6D0DB]"
                         }`}
                         title="Select a derivative (Gen 1+) to create a revised version"
                       >
@@ -376,7 +399,7 @@ export function LineagePage() {
                         const node = graph.nodes.find((n) => n.id === val);
                         if (node && node.generation === 0) setFormMode("derive");
                       }}
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
                     >
                       {graph.nodes.map((n) => (
                         <option key={n.id} value={n.id}>
@@ -390,7 +413,7 @@ export function LineagePage() {
                       value={derivTitle}
                       onChange={(e) => setDerivTitle(e.target.value)}
                       placeholder="Derivative title"
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <input
                       type="text"
@@ -398,12 +421,12 @@ export function LineagePage() {
                       value={derivOp}
                       onChange={(e) => setDerivOp(e.target.value)}
                       placeholder="Operation (e.g. Report Generation)"
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <select
                       value={derivType}
                       onChange={(e) => setDerivType(e.target.value)}
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
                     >
                       <option value="document">Document</option>
                       <option value="image">Image</option>
@@ -420,40 +443,40 @@ export function LineagePage() {
                       value={derivPurpose}
                       onChange={(e) => setDerivPurpose(e.target.value)}
                       placeholder="Purpose of derivative"
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <input
                       type="text"
                       value={derivToolName}
                       onChange={(e) => setDerivToolName(e.target.value)}
                       placeholder="Tool name (e.g. Autopsy, Volatility)"
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <input
                       type="text"
                       value={derivToolVersion}
                       onChange={(e) => setDerivToolVersion(e.target.value)}
                       placeholder="Tool version (e.g. 4.21.0)"
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <input
                       type="text"
                       value={derivNotes}
                       onChange={(e) => setDerivNotes(e.target.value)}
                       placeholder="Revision / transformation notes (optional)"
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white"
+                      className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <input
                       type="file"
                       required
                       onChange={(e) => setDerivFile(e.target.files?.[0] || null)}
-                      className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-xs text-slate-300"
+                      className="et-input w-full min-w-0 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-1.5 text-xs text-[#333333] file:mr-2 file:rounded file:border-0 file:bg-[#172C4B] file:px-2.5 file:py-1 file:text-xs file:text-white"
                     />
                     <div className="sm:col-span-3 flex justify-end">
                       <button
                         type="submit"
                         disabled={submitting}
-                        className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                        className="w-full sm:w-auto cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60] disabled:opacity-50"
                       >
                         {submitting
                           ? "Linking..."

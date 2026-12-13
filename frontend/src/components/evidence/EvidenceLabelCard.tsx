@@ -52,33 +52,33 @@ export function EvidenceLabelCard({ label }: { label: EvidenceLabel }) {
   }, [label.barcode_value]);
 
   return (
-    <div className="rounded-xl border border-cyan-500/25 bg-slate-950/80 p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
-          <QrCode className="h-4 w-4" />
+    <div className="rounded-xl border border-[#C6D0DB] bg-[#F6F8FB] dark:border-[#9CB6D0]/25 dark:bg-[#1D3453]/80 p-3.5 sm:p-4 space-y-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#171717] dark:text-[#EAF0F6]">
+          <QrCode className="h-4 w-4 text-[#333333] dark:text-[#B99A63]" />
           Physical Evidence Tag &amp; Barcode Label
         </div>
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:border-cyan-400"
+          className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#C6D0DB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
         >
           <Printer className="h-3 w-3" /> Print Tag
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 rounded-lg border border-slate-800 bg-white p-3 text-slate-900">
-        <svg width="88" height="88" viewBox="0 0 21 21" aria-label={`QR matrix for ${label.evidence_code}`}>
+      <div className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-4 rounded-lg border border-[#C6D0DB] bg-white p-3 text-[#171717]">
+        <svg width="88" height="88" viewBox="0 0 21 21" className="shrink-0" aria-label={`QR matrix for ${label.evidence_code}`}>
           <rect width="21" height="21" fill="#ffffff" />
           {matrix.map((row, r) =>
             row.map((on, c) => (on ? <rect key={`${r}-${c}`} x={c} y={r} width="1" height="1" fill="#050a14" /> : null))
           )}
         </svg>
-        <div className="flex-1 min-w-[200px] space-y-1 text-[11px]">
-          <div className="font-mono font-bold text-sm text-slate-950">{label.evidence_code}</div>
-          <div>Case: <span className="font-mono font-semibold">{label.case_number}</span> • Location: <span className="font-semibold">{label.storage_location}</span></div>
-          <div className="font-mono text-[10px] break-all text-slate-700">SHA-256: {label.sha256_hash}</div>
-          <svg height="22" width="220" viewBox={`0 0 ${bars.reduce((a, b) => a + b, 0) * 2} 22`} className="pt-1">
+        <div className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] space-y-1 text-[11px]">
+          <div className="font-mono font-bold text-sm text-[#202020] break-all">{label.evidence_code}</div>
+          <div className="break-words text-[#333333]">Case: <span className="font-mono font-semibold text-[#171717]">{label.case_number}</span> • Location: <span className="font-semibold text-[#404040]">{label.storage_location}</span></div>
+          <div className="font-mono text-[10px] break-all text-[#171717]">SHA-256: {label.sha256_hash}</div>
+          <svg height="22" viewBox={`0 0 ${bars.reduce((a, b) => a + b, 0) * 2} 22`} className="pt-1 w-full max-w-[220px] h-[22px]">
             {(() => {
               let x = 0;
               return bars.map((w, idx) => {
@@ -88,7 +88,7 @@ export function EvidenceLabelCard({ label }: { label: EvidenceLabel }) {
               });
             })()}
           </svg>
-          <div className="font-mono text-[10px] text-slate-600">{label.barcode_value}</div>
+          <div className="font-mono text-[10px] break-all text-[#404040]">{label.barcode_value}</div>
         </div>
       </div>
     </div>

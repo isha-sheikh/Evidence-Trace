@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = Field(
         default_factory=lambda: _load_or_create_dev_secret("JWT_SECRET_KEY", lambda: secrets.token_urlsafe(48))
     )
+    ADMIN_BOOTSTRAP_TOKEN: str = Field(
+        default_factory=lambda: (
+            _load_or_create_dev_secret("ADMIN_BOOTSTRAP_TOKEN", lambda: secrets.token_urlsafe(36))
+            if os.environ.get("APP_ENV", "development") == "development"
+            else ""
+        )
+    )
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>EvidenceTrace — Blockchain Digital Evidence Provenance &amp; Lineage</title>
+    <title>EvidenceTrace — Digital Forensic Evidence &amp; Chain of Custody</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,7 +13,8 @@
     <script>
       (function () {
         try {
-          var t = localStorage.getItem("evidencetrace_theme");
+          var chosen = localStorage.getItem("evidencetrace_theme_v2_chosen");
+          var t = chosen ? localStorage.getItem("evidencetrace_theme") : "light";
           if (t === "light" || t === "dark") {
             document.documentElement.classList.remove("dark", "light");
             document.documentElement.classList.add(t);
@@ -22,7 +23,7 @@
       })();
     </script>
   </head>
-  <body class="bg-[#050a14] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
+  <body class="bg-[#F6F8FB] text-[#14243D] antialiased selection:bg-[#172C4B]/15 selection:text-[#14243D]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -399,8 +399,8 @@ export function CasesPage() {
 
       {allowCreate && (
         <Card>
-          <h2 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-            <FolderPlus className="h-4 w-4 text-cyan-400" />
+          <h2 className="text-sm font-semibold text-[#171717] dark:text-white mb-4 flex items-center gap-2">
+            <FolderPlus className="h-4 w-4 text-[#171717] dark:text-[#B99A63]" />
             Create New Forensic Case
           </h2>
           <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-4">
@@ -411,7 +411,7 @@ export function CasesPage() {
               value={form.case_number}
               onChange={(e) => setForm({ ...form, case_number: e.target.value })}
               placeholder="CASE-2026-001"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 font-mono text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 font-mono text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
             <input
               type="text"
@@ -420,12 +420,12 @@ export function CasesPage() {
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               placeholder="Investigation title"
-              className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input sm:col-span-2 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
             <select
               value={form.priority}
               onChange={(e) => setForm({ ...form, priority: e.target.value })}
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             >
               <option value="LOW">Priority: LOW</option>
               <option value="MEDIUM">Priority: MEDIUM</option>
@@ -439,20 +439,20 @@ export function CasesPage() {
               value={form.incident_type}
               onChange={(e) => setForm({ ...form, incident_type: e.target.value })}
               placeholder="Incident Type (e.g. Ransomware / Fraud)"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
             <input
               type="text"
               value={form.incident_location}
               onChange={(e) => setForm({ ...form, incident_location: e.target.value })}
               placeholder="Incident Location (optional)"
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
             <input
               type="date"
               value={form.incident_date}
               onChange={(e) => setForm({ ...form, incident_date: e.target.value })}
-              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] focus:border-[#172C4B] focus:bg-white focus:outline-none"
               aria-label="Incident date"
             />
             <input
@@ -460,12 +460,12 @@ export function CasesPage() {
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="Brief incident scope & investigation description"
-              className="sm:col-span-3 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+              className="et-input sm:col-span-3 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717] placeholder-[#666666] focus:border-[#172C4B] focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={creating}
-              className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+              className="cursor-pointer rounded-lg bg-[#172C4B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243E60] disabled:opacity-50 dark:bg-white dark:text-[#14243D]"
             >
               {creating ? "Creating..." : "Create Case"}
             </button>
@@ -474,12 +474,12 @@ export function CasesPage() {
       )}
 
       {closingCase && (
-        <Card className="border-amber-500/40 bg-amber-950/15 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-amber-200">
-            <Lock className="h-4 w-4" />
+        <Card className="border-[#B99A63] bg-[#F6F8FB] dark:bg-[#172C4B] space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-[#171717] dark:text-[#EAF0F6]">
+            <Lock className="h-4 w-4 text-[#7A5E2E] dark:text-[#B99A63]" />
             Close Case: {closingCase.case_number} — {closingCase.title}
           </div>
-          <p className="text-xs text-slate-300">
+          <p className="text-xs text-[#404040] dark:text-[#C6D0DB]">
             Provide a mandatory forensic closure justification (at least 5 characters). All pending custody transfers
             inside this case must be resolved prior to closure.
           </p>
@@ -491,7 +491,7 @@ export function CasesPage() {
               value={closureReason}
               onChange={(e) => setClosureReason(e.target.value)}
               placeholder="Enter final case closure justification and disposition summary..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+              className="et-input w-full rounded-lg border border-[#C6D0DB] bg-white px-3 py-2 text-xs text-[#171717] placeholder-[#666666] focus:border-[#B99A63] focus:outline-none"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -500,14 +500,14 @@ export function CasesPage() {
                   setClosingCase(null);
                   setClosureReason("");
                 }}
-                className="cursor-pointer rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300"
+                className="cursor-pointer rounded-lg border border-[#C6D0DB] bg-white px-3 py-1.5 text-xs text-[#171717] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={closingSubmitting}
-                className="cursor-pointer rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                className="cursor-pointer rounded-lg bg-[#172C4B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#243E60] disabled:opacity-50"
               >
                 {closingSubmitting ? "Closing Case..." : "Confirm & Close Case"}
               </button>
@@ -518,13 +518,13 @@ export function CasesPage() {
 
       {assignCaseId && (
         <Card glow>
-          <h3 className="text-sm font-semibold text-white mb-3">Assign Personnel to Case</h3>
+          <h3 className="text-sm font-semibold text-[#171717] dark:text-white mb-3">Assign Personnel to Case</h3>
           <form onSubmit={handleAssignMember} className="flex flex-wrap gap-3">
             <select
               required
               value={assignUserId}
               onChange={(e) => setAssignUserId(e.target.value)}
-              className="flex-1 min-w-[220px] rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="et-input w-full sm:flex-1 min-w-0 sm:min-w-[220px] rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
             >
               <option value="">Select verified account...</option>
               {directory.map((d) => (
@@ -545,7 +545,7 @@ export function CasesPage() {
                     | "Verifier"
                 )
               }
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="et-input rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] px-3 py-2 text-xs text-[#171717]"
             >
               <option value="Forensic Investigator">Forensic Investigator</option>
               <option value="Police Officer">Police Officer</option>
@@ -553,13 +553,13 @@ export function CasesPage() {
               <option value="Supervisor">Supervisor</option>
               <option value="Verifier">Verifier</option>
             </select>
-            <button type="submit" className="cursor-pointer rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950">
+            <button type="submit" className="cursor-pointer rounded-lg bg-[#172C4B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#243E60]">
               Assign
             </button>
             <button
               type="button"
               onClick={() => setAssignCaseId(null)}
-              className="cursor-pointer rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300"
+              className="cursor-pointer rounded-lg border border-[#C6D0DB] bg-white px-3 py-2 text-xs text-[#333333] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#C6D0DB]"
             >
               Cancel
             </button>
@@ -578,12 +578,12 @@ export function CasesPage() {
         <div className="grid gap-4 md:grid-cols-2">
           {cases.map((c) => (
             <Card key={c.id} className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="font-mono text-xs text-cyan-400">{c.case_number}</div>
-                  <h3 className="text-base font-semibold text-white">{c.title}</h3>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-xs font-semibold text-[#202020] dark:text-[#B99A63] break-all">{c.case_number}</div>
+                  <h3 className="text-base font-semibold text-[#171717] dark:text-white break-words">{c.title}</h3>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Badge variant={c.priority === "CRITICAL" ? "red" : c.priority === "HIGH" ? "amber" : "cyan"}>
                     {c.priority}
                   </Badge>
@@ -591,40 +591,40 @@ export function CasesPage() {
                 </div>
               </div>
 
-              <div className="text-xs text-slate-400 space-y-1">
+              <div className="text-xs text-[#404040] dark:text-[#C6D0DB] space-y-1">
                 <div>
-                  Incident: <span className="text-slate-200">{c.incident_type || "Digital Forensics"}</span>
+                  Incident: <span className="font-medium text-[#171717] dark:text-white">{c.incident_type || "Digital Forensics"}</span>
                   {c.incident_location ? ` • Location: ${c.incident_location}` : ""}
                   {c.incident_date ? ` • Date: ${c.incident_date.slice(0, 10)}` : ""}
                 </div>
-                {c.description && <p>{c.description}</p>}
+                {c.description && <p className="text-[#333333] dark:text-[#C6D0DB]">{c.description}</p>}
                 {c.status === "CLOSED" && c.closed_reason && (
-                  <div className="rounded border border-slate-700/80 bg-slate-950/60 px-2.5 py-1.5 text-[11px] text-slate-300">
-                    <span className="font-semibold text-amber-300">Closure Reason:</span> {c.closed_reason}
+                  <div className="et-surface rounded border border-[#C6D0DB] bg-[#F6F8FB] px-2.5 py-1.5 text-[11px] text-[#171717] dark:text-[#EAF0F6]">
+                    <span className="font-semibold text-[#5C4318] dark:text-[#B99A63]">Closure Reason:</span> {c.closed_reason}
                     {c.closed_at ? ` (${formatDateTime(c.closed_at)})` : ""}
                   </div>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-xs text-slate-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAF0F6] dark:border-[#9CB6D0]/20 pt-3 text-xs text-[#404040] dark:text-[#C6D0DB]">
                 <div>
-                  Owner: <span className="text-slate-200">{c.owner_name || "Lead Investigator"}</span> •{" "}
-                  <span className="text-cyan-300">{c.evidence_count} evidence item(s)</span>
+                  Owner: <span className="font-medium text-[#171717] dark:text-white">{c.owner_name || "Lead Investigator"}</span> •{" "}
+                  <span className="font-semibold text-[#171717] dark:text-[#EAF0F6]">{c.evidence_count} evidence item(s)</span>
                 </div>
-                <div>{formatDateTime(c.created_at)}</div>
+                <div className="text-[#404040] dark:text-[#CBD5E1]">{formatDateTime(c.created_at)}</div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Link
                   to={`/evidence?caseId=${c.id}`}
-                  className="inline-flex items-center gap-1 rounded-md border border-teal-500/30 bg-teal-500/10 px-2.5 py-1 text-xs font-medium text-teal-200 hover:bg-teal-500/20"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#9CB6D0] bg-[#EAF0F6] px-2.5 py-1 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#243E60] dark:text-white"
                 >
                   <Database className="h-3 w-3" /> Case Evidence
                 </Link>
                 <button
                   type="button"
                   onClick={() => toggleWorkspace(c.id)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-[#172C4B] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#243E60] dark:bg-white dark:text-[#14243D]"
                 >
                   <FileText className="h-3 w-3" />
                   {workspaceCaseId === c.id ? "Hide Workspace" : "Notes / Docs / Timeline"}
@@ -632,28 +632,28 @@ export function CasesPage() {
                 <button
                   type="button"
                   onClick={() => toggleMembers(c.id)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-400"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#C6D0DB] bg-white px-2.5 py-1 text-xs text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                 >
                   <Users className="h-3 w-3" /> {expandedMembersCaseId === c.id ? "Hide Members" : "Members"}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleExportReport(c, "pdf")}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#B99A63]/55 bg-[#B99A63]/15 px-2.5 py-1 text-xs font-medium text-[#171717] hover:bg-[#B99A63]/25 dark:text-[#E8D5B0]"
                 >
-                  <Download className="h-3 w-3" /> PDF Certificate
+                  <Download className="h-3 w-3 text-[#7A5E2E] dark:text-[#B99A63]" /> PDF Certificate
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleExportReport(c, "html")}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-400"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#C6D0DB] bg-white px-2.5 py-1 text-xs text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                 >
                   <Download className="h-3 w-3" /> HTML Report
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleExportReport(c, "json")}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-400"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#C6D0DB] bg-white px-2.5 py-1 text-xs text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                 >
                   JSON
                 </button>
@@ -663,7 +663,7 @@ export function CasesPage() {
                     {allowCreate && c.status !== "CLOSED" && (
                       <Link
                         to={`/evidence/register?caseId=${c.id}`}
-                        className="rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+                        className="rounded-md border border-[#9CB6D0] bg-[#EAF0F6] px-2.5 py-1 text-xs font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#243E60] dark:text-white"
                       >
                         + Register Evidence
                       </Link>
@@ -671,7 +671,7 @@ export function CasesPage() {
                     <select
                       value={c.status}
                       onChange={(e) => void handleStatusChange(c, e.target.value)}
-                      className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                      className="et-input rounded-md border border-[#C6D0DB] bg-[#F6F8FB] px-2 py-1 text-xs text-[#171717]"
                     >
                       <option value="OPEN">OPEN</option>
                       <option value="IN_PROGRESS">IN_PROGRESS</option>
@@ -681,7 +681,7 @@ export function CasesPage() {
                     <button
                       type="button"
                       onClick={() => startEdit(c)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-400"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#C6D0DB] bg-white px-2.5 py-1 text-xs text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                     >
                       <Edit3 className="h-3 w-3" /> Edit
                     </button>
@@ -689,7 +689,7 @@ export function CasesPage() {
                       <button
                         type="button"
                         onClick={() => setAssignCaseId(c.id)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-400"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#C6D0DB] bg-white px-2.5 py-1 text-xs text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                       >
                         <UserPlus className="h-3 w-3" /> Assign
                       </button>
@@ -698,7 +698,7 @@ export function CasesPage() {
                       <button
                         type="button"
                         onClick={() => void handleDelete(c.id)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-rose-500/30 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/10"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs text-rose-800 hover:bg-rose-100 dark:border-rose-500/35 dark:bg-rose-950/40 dark:text-rose-200"
                       >
                         <Trash2 className="h-3 w-3" /> Delete
                       </button>
@@ -708,7 +708,7 @@ export function CasesPage() {
               </div>
 
               {editingCaseId === c.id && (
-                <form onSubmit={(e) => void handleSaveEdit(e, c.id)} className="mt-2 space-y-2 rounded-lg border border-cyan-500/25 bg-slate-950/70 p-3">
+                <form onSubmit={(e) => void handleSaveEdit(e, c.id)} className="et-surface mt-2 space-y-2 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-3">
                   <div className="grid gap-2 sm:grid-cols-3">
                     <input
                       type="text"
@@ -716,12 +716,12 @@ export function CasesPage() {
                       minLength={3}
                       value={editForm.title}
                       onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-                      className="sm:col-span-2 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                      className="et-input sm:col-span-2 rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717]"
                     />
                     <select
                       value={editForm.priority}
                       onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}
-                      className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                      className="et-input rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717]"
                     >
                       <option value="LOW">LOW</option>
                       <option value="MEDIUM">MEDIUM</option>
@@ -736,20 +736,20 @@ export function CasesPage() {
                       value={editForm.incident_type}
                       onChange={(e) => setEditForm({ ...editForm, incident_type: e.target.value })}
                       placeholder="Incident type"
-                      className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                      className="et-input rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <input
                       type="text"
                       value={editForm.incident_location}
                       onChange={(e) => setEditForm({ ...editForm, incident_location: e.target.value })}
                       placeholder="Incident location"
-                      className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                      className="et-input rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717] placeholder-[#666666]"
                     />
                     <input
                       type="date"
                       value={editForm.incident_date}
                       onChange={(e) => setEditForm({ ...editForm, incident_date: e.target.value })}
-                      className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                      className="et-input rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717]"
                     />
                   </div>
                   <input
@@ -757,19 +757,19 @@ export function CasesPage() {
                     value={editForm.description}
                     onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
                     placeholder="Case description"
-                    className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                    className="et-input w-full rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717] placeholder-[#666666]"
                   />
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingCaseId(null)}
-                      className="cursor-pointer rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300"
+                      className="cursor-pointer rounded border border-[#C6D0DB] bg-white px-2.5 py-1 text-xs text-[#333333] dark:text-[#EAF0F6]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="cursor-pointer rounded bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950"
+                      className="cursor-pointer rounded bg-[#172C4B] px-3 py-1 text-xs font-semibold text-white"
                     >
                       Save Case
                     </button>
@@ -778,20 +778,20 @@ export function CasesPage() {
               )}
 
               {expandedMembersCaseId === c.id && (
-                <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="et-surface mt-2 rounded-lg border border-[#C6D0DB] bg-[#F6F8FB] p-3 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#333333] dark:text-[#C6D0DB]">
                     Assigned Case Personnel
                   </div>
                   {(membersByCase[c.id] || []).length === 0 ? (
-                    <div className="text-xs text-slate-500">No members listed.</div>
+                    <div className="text-xs text-[#404040] dark:text-[#C6D0DB]">No members listed.</div>
                   ) : (
                     <div className="space-y-1.5">
                       {(membersByCase[c.id] || []).map((m) => (
-                        <div key={m.user_id} className="flex items-center justify-between text-xs">
-                          <div className="text-slate-200">
-                            {m.full_name} <span className="text-slate-400">({m.email})</span>
+                        <div key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="text-[#171717] dark:text-white min-w-0 break-words">
+                            {m.full_name} <span className="text-[#404040] dark:text-[#C6D0DB] break-all">({m.email})</span>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="cyan">{m.case_role}</Badge>
                             {m.assignment_status && (
                               <Badge
@@ -810,7 +810,7 @@ export function CasesPage() {
                               <button
                                 type="button"
                                 onClick={() => void handleRemoveMember(c.id, m.user_id)}
-                                className="cursor-pointer text-rose-400 hover:text-rose-300"
+                                className="cursor-pointer text-rose-700 hover:text-rose-900 dark:text-rose-300"
                                 title="Remove member"
                               >
                                 <UserMinus className="h-3.5 w-3.5" />
@@ -825,13 +825,13 @@ export function CasesPage() {
               )}
 
               {workspaceCaseId === c.id && (
-                <div className="mt-2 rounded-lg border border-cyan-500/25 bg-slate-950/80 p-3 space-y-3">
-                  <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-2 text-xs">
+                <div className="et-surface mt-2 rounded-lg border border-[#9CB6D0] bg-[#F6F8FB] p-3 space-y-3">
+                  <div className="flex flex-wrap gap-2 border-b border-[#C6D0DB] dark:border-[#9CB6D0]/20 pb-2 text-xs">
                     <button
                       type="button"
                       onClick={() => setWorkspaceTab("notes")}
                       className={`cursor-pointer rounded px-2.5 py-1 font-medium ${
-                        workspaceTab === "notes" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                        workspaceTab === "notes" ? "bg-[#172C4B] text-white" : "text-[#333333] hover:text-[#171717] dark:text-[#C6D0DB]"
                       }`}
                     >
                       Notes ({(notesByCase[c.id] || []).length})
@@ -840,7 +840,7 @@ export function CasesPage() {
                       type="button"
                       onClick={() => setWorkspaceTab("documents")}
                       className={`cursor-pointer rounded px-2.5 py-1 font-medium ${
-                        workspaceTab === "documents" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                        workspaceTab === "documents" ? "bg-[#172C4B] text-white" : "text-[#333333] hover:text-[#171717] dark:text-[#C6D0DB]"
                       }`}
                     >
                       Authorization Docs ({(docsByCase[c.id] || []).length})
@@ -849,7 +849,7 @@ export function CasesPage() {
                       type="button"
                       onClick={() => setWorkspaceTab("timeline")}
                       className={`cursor-pointer rounded px-2.5 py-1 font-medium ${
-                        workspaceTab === "timeline" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                        workspaceTab === "timeline" ? "bg-[#172C4B] text-white" : "text-[#333333] hover:text-[#171717] dark:text-[#C6D0DB]"
                       }`}
                     >
                       Timeline ({(timelineByCase[c.id] || []).length})
@@ -863,7 +863,7 @@ export function CasesPage() {
                           <select
                             value={noteType}
                             onChange={(e) => setNoteType(e.target.value as "INVESTIGATION" | "HYPOTHESIS" | "REVIEW")}
-                            className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                            className="et-input rounded border border-[#C6D0DB] bg-white px-2 py-1.5 text-xs text-[#171717]"
                           >
                             <option value="INVESTIGATION">INVESTIGATION</option>
                             <option value="HYPOTHESIS">HYPOTHESIS</option>
@@ -876,11 +876,11 @@ export function CasesPage() {
                             value={noteContent}
                             onChange={(e) => setNoteContent(e.target.value)}
                             placeholder="Record investigation note or finding..."
-                            className="flex-1 min-w-[200px] rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                            className="et-input w-full sm:flex-1 min-w-0 rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717] placeholder-[#666666]"
                           />
                           <button
                             type="submit"
-                            className="inline-flex cursor-pointer items-center gap-1 rounded bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#172C4B] px-3 py-1.5 text-xs font-semibold text-white"
                           >
                             <MessageSquarePlus className="h-3.5 w-3.5" /> Add Note
                           </button>
@@ -888,17 +888,17 @@ export function CasesPage() {
                       )}
                       <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
                         {(notesByCase[c.id] || []).length === 0 ? (
-                          <div className="text-slate-500">No case notes yet.</div>
+                          <div className="text-[#404040] dark:text-[#C6D0DB]">No case notes yet.</div>
                         ) : (
                           (notesByCase[c.id] || []).map((n) => (
-                            <div key={n.id} className="rounded border border-slate-800 bg-slate-900/60 p-2 space-y-1">
-                              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                <span className="font-semibold text-cyan-300">
+                            <div key={n.id} className="et-surface-subtle rounded border border-[#C6D0DB] bg-white p-2 space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#404040] dark:text-[#C6D0DB]">
+                                <span className="font-semibold text-[#171717] dark:text-[#B99A63]">
                                   {n.note_type} • {n.author_name || "Analyst"}
                                 </span>
                                 <span>{formatDateTime(n.created_at)}</span>
                               </div>
-                              <div className="text-slate-200">{n.content}</div>
+                              <div className="text-[#262626] dark:text-[#EAF0F6]">{n.content}</div>
                             </div>
                           ))
                         )}
@@ -917,12 +917,12 @@ export function CasesPage() {
                             value={docTitle}
                             onChange={(e) => setDocTitle(e.target.value)}
                             placeholder="Document title (e.g. Search Warrant #42)"
-                            className="sm:col-span-2 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                            className="et-input sm:col-span-2 rounded border border-[#C6D0DB] bg-white px-2.5 py-1.5 text-xs text-[#171717] placeholder-[#666666]"
                           />
                           <select
                             value={docType}
                             onChange={(e) => setDocType(e.target.value)}
-                            className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                            className="et-input rounded border border-[#C6D0DB] bg-white px-2 py-1.5 text-xs text-[#171717]"
                           >
                             <option value="AUTHORIZATION">AUTHORIZATION</option>
                             <option value="WARRANT">WARRANT</option>
@@ -934,12 +934,12 @@ export function CasesPage() {
                             type="file"
                             required
                             onChange={(e) => setDocFile(e.target.files?.[0] || null)}
-                            className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-300"
+                            className="et-input w-full min-w-0 rounded border border-[#C6D0DB] bg-white px-2 py-1 text-[11px] text-[#333333] file:mr-2 file:rounded file:border-0 file:bg-[#172C4B] file:px-2 file:py-0.5 file:text-[11px] file:text-white"
                           />
                           <div className="sm:col-span-4 flex justify-end">
                             <button
                               type="submit"
-                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-teal-500 px-3 py-1.5 text-xs font-semibold text-slate-950"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#172C4B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#243E60]"
                             >
                               <Upload className="h-3.5 w-3.5" /> Upload Encrypted Document
                             </button>
@@ -948,22 +948,22 @@ export function CasesPage() {
                       )}
                       <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
                         {(docsByCase[c.id] || []).length === 0 ? (
-                          <div className="text-slate-500">No authorization documents uploaded.</div>
+                          <div className="text-[#404040] dark:text-[#C6D0DB]">No authorization documents uploaded.</div>
                         ) : (
                           (docsByCase[c.id] || []).map((d) => (
-                            <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 p-2">
+                            <div key={d.id} className="et-surface-subtle flex flex-wrap items-center justify-between gap-2 rounded border border-[#C6D0DB] bg-white p-2">
                               <div>
-                                <div className="font-medium text-white">
+                                <div className="font-medium text-[#171717] dark:text-white">
                                   [{d.doc_type}] {d.title}
                                 </div>
-                                <div className="text-[11px] text-slate-400">
-                                  {d.original_filename} ({formatBytes(d.file_size_bytes)}) • SHA-256: {d.sha256_hash.slice(0, 14)}…
+                                <div className="text-[11px] text-[#404040] dark:text-[#C6D0DB]">
+                                  <span className="text-[#202020] dark:text-[#EAF0F6]">{d.original_filename}</span> ({formatBytes(d.file_size_bytes)}) • SHA-256: <span className="font-mono text-[#171717] dark:text-white">{d.sha256_hash.slice(0, 14)}…</span>
                                 </div>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => void handleDownloadDoc(c.id, d)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded border border-cyan-500/35 px-2.5 py-1 text-[11px] text-cyan-200 hover:bg-cyan-500/15"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#C6D0DB] bg-[#EAF0F6] px-2.5 py-1 text-[11px] font-medium text-[#171717] hover:border-[#172C4B] dark:border-[#9CB6D0]/30 dark:bg-[#14243D] dark:text-[#EAF0F6]"
                               >
                                 <Download className="h-3 w-3" /> Download
                               </button>
@@ -977,17 +977,17 @@ export function CasesPage() {
                   {workspaceTab === "timeline" && (
                     <div className="space-y-2 max-h-64 overflow-y-auto text-xs">
                       {(timelineByCase[c.id] || []).length === 0 ? (
-                        <div className="text-slate-500">No timeline events found.</div>
+                        <div className="text-[#404040] dark:text-[#C6D0DB]">No timeline events found.</div>
                       ) : (
                         (timelineByCase[c.id] || []).map((ev, idx) => (
-                          <div key={idx} className="rounded border border-slate-800 bg-slate-900/60 p-2 space-y-0.5">
-                            <div className="flex items-center justify-between text-[11px] text-slate-400">
-                              <span className="inline-flex items-center gap-1 font-semibold text-teal-300">
+                          <div key={idx} className="et-surface-subtle rounded border border-[#C6D0DB] bg-white p-2 space-y-0.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#404040] dark:text-[#C6D0DB]">
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#171717] dark:text-[#B99A63]">
                                 <Clock className="h-3 w-3" /> [{ev.category}] {ev.title}
                               </span>
                               <span>{formatDateTime(ev.timestamp)}</span>
                             </div>
-                            <div className="text-slate-300">{ev.detail}</div>
+                            <div className="text-[#262626] dark:text-[#EAF0F6]">{ev.detail}</div>
                           </div>
                         ))
                       )}
