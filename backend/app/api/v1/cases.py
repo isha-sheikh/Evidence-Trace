@@ -37,6 +37,8 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.schemas.schemas import (
+    CaseAssignmentDecisionRequest,
+    CaseAssignmentResponse,
     CaseCloseRequest,
     CaseCreateRequest,
     CaseDocumentResponse,
@@ -46,7 +48,7 @@ from app.schemas.schemas import (
     CaseResponse,
     CaseUpdateRequest,
 )
-from app.services.audit_service import create_notification, record_security_audit
+from app.services.audit_service import create_notification, record_security_audit, resolve_workflow_notifications
 from app.services.blockchain import BlockchainService
 from app.services.pdf_report import DISCLAIMER_TEXT, ForensicPdfBuilder, PdfSection
 from app.services.storage import EvidenceStorageService, read_validated_upload
@@ -80,6 +82,44 @@ def _case_to_response(db: Session, case: ForensicCase) -> CaseResponse:
     )
 
 
+@router.get("/assignments/pending", response_model=list[CaseAssignmentResponse])
+def list_my_case_assignments(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CaseAssignmentResponse]:
+    """List case assignments assigned to the current investigator for acknowledgement or history review."""
+    rows = db.execute(
+        select(CaseMember)
+        .where(CaseMember.user_id == current_user.id, CaseMember.case_role != "Lead Investigator")
+        .order_by(CaseMember.assigned_at.desc())
+    ).scalars().all()
+    out: list[CaseAssignmentResponse] = []
+    for row in rows:
+        case = db.execute(select(ForensicCase).where(ForensicCase.id == row.case_id)).scalar_one_or_none()
+        if case is None:
+            continue
+        assigner = (
+            db.execute(select(User).where(User.id == (row.assigned_by or case.owner_id))).scalar_one_or_none()
+        )
+        out.append(
+            CaseAssignmentResponse(
+                case_id=case.id,
+                case_number=case.case_number,
+                case_title=case.title,
+                case_priority=case.priority,
+                case_status=case.status,
+                case_role=row.case_role,
+                assignment_status=row.assignment_status,
+                assigned_by_id=row.assigned_by or case.owner_id,
+                assigned_by_name=assigner.full_name if assigner else None,
+                assigned_at=row.assigned_at,
+                responded_at=row.responded_at,
+                response_note=row.response_note,
+            )
+        )
+    return out
+
+
 @router.get("", response_model=list[CaseResponse])
 def list_cases(
     current_user: User = Depends(get_current_user),
@@ -88,7 +128,10 @@ def list_cases(
     if normalize_role(current_user.role) in CAN_READ_ALL_CASES:
         cases = db.execute(select(ForensicCase).order_by(ForensicCase.created_at.desc())).scalars().all()
     else:
-        member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
+        member_case_ids = select(CaseMember.case_id).where(
+            CaseMember.user_id == current_user.id,
+            CaseMember.assignment_status != "REJECTED",
+        )
         cases = (
             db.execute(
                 select(ForensicCase)
@@ -124,7 +167,15 @@ def create_case(
     )
     db.add(case)
     db.flush()
-    db.add(CaseMember(case_id=case.id, user_id=current_user.id, case_role="Lead Investigator", assigned_by=current_user.id))
+    db.add(
+        CaseMember(
+            case_id=case.id,
+            user_id=current_user.id,
+            case_role="Lead Investigator",
+            assignment_status="ACCEPTED",
+            assigned_by=current_user.id,
+        )
+    )
     record_security_audit(
         db,
         event_type="CASE_CREATE",
@@ -349,6 +400,9 @@ def list_case_members(
                     "email": u.email,
                     "role": u.role,
                     "case_role": row.case_role,
+                    "assignment_status": row.assignment_status,
+                    "responded_at": row.responded_at,
+                    "response_note": row.response_note,
                     "assigned_at": row.assigned_at,
                 }
             )
@@ -367,35 +421,145 @@ def assign_case_member(
     if normalize_role(current_user.role) != ROLE_ADMIN and case.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only case owner or Administrator can assign members.")
 
-    target = db.execute(select(User).where(User.id == payload.user_id, User.is_active.is_(True), User.is_deleted.is_(False))).scalar_one_or_none()
+    target = db.execute(
+        select(User).where(
+            User.id == payload.user_id,
+            User.is_active.is_(True),
+            User.is_verified.is_(True),
+            User.is_deleted.is_(False),
+        )
+    ).scalar_one_or_none()
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target user not found.")
 
     existing = db.execute(
         select(CaseMember).where(CaseMember.case_id == case.id, CaseMember.user_id == target.id)
     ).scalar_one_or_none()
+    if existing is not None and existing.assignment_status != "REJECTED":
+        return {"message": "Member already assigned to case.", "assignment_status": existing.assignment_status}
+
     if existing is None:
-        db.add(CaseMember(case_id=case.id, user_id=target.id, case_role=payload.case_role, assigned_by=current_user.id))
+        db.add(
+            CaseMember(
+                case_id=case.id,
+                user_id=target.id,
+                case_role=payload.case_role,
+                assignment_status="PENDING",
+                assigned_by=current_user.id,
+            )
+        )
+    else:
+        existing.case_role = payload.case_role
+        existing.assignment_status = "PENDING"
+        existing.responded_at = None
+        existing.response_note = ""
+        existing.assigned_by = current_user.id
+        existing.assigned_at = datetime.now(timezone.utc)
+
+    source_ref = f"{case.id}:{target.id}"
+    create_notification(
+        db,
+        user_id=target.id,
+        title=f"Case Assignment: {case.case_number}",
+        message=f"{current_user.full_name} assigned you as {payload.case_role} on {case.title}. Accept or reject in Notifications & Workflows.",
+        category="CASE",
+        link_path="/notifications",
+        dedupe_key=f"case:assign:{case.id}:{target.id}",
+        source_entity_type="case_member",
+        source_entity_id=source_ref,
+    )
+    record_security_audit(
+        db,
+        event_type="CASE_MEMBER_ASSIGN",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="case",
+        entity_id=case.id,
+        request=request,
+        details={"member_id": target.id, "case_role": payload.case_role, "assignment_status": "PENDING"},
+    )
+    db.commit()
+    return {"message": "Member assigned to case (awaiting acceptance).", "assignment_status": "PENDING"}
+
+
+@router.post("/{case_id}/members/respond", response_model=CaseAssignmentResponse)
+def respond_to_case_assignment(
+    case_id: str,
+    payload: CaseAssignmentDecisionRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CaseAssignmentResponse:
+    case = db.execute(select(ForensicCase).where(ForensicCase.id == case_id)).scalar_one_or_none()
+    if case is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
+
+    member = db.execute(
+        select(CaseMember).where(CaseMember.case_id == case.id, CaseMember.user_id == current_user.id)
+    ).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the assigned investigator can accept or reject this case assignment.",
+        )
+    if member.assignment_status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Case assignment is already finalized ({member.assignment_status}).",
+        )
+
+    now = datetime.now(timezone.utc)
+    member.assignment_status = payload.decision
+    member.responded_at = now
+    member.response_note = payload.note.strip()
+
+    source_ref = f"{case.id}:{current_user.id}"
+    resolve_workflow_notifications(db, user_id=current_user.id, source_entity_type="case_member", source_entity_id=source_ref)
+
+    notify_target_id = member.assigned_by or case.owner_id
+    if notify_target_id and notify_target_id != current_user.id:
         create_notification(
             db,
-            user_id=target.id,
-            title=f"Assigned to Case {case.case_number}",
-            message=f"{current_user.full_name} assigned you as {payload.case_role} on {case.title}.",
+            user_id=notify_target_id,
+            title=f"Case Assignment {payload.decision}: {case.case_number}",
+            message=(
+                f"{current_user.full_name} {payload.decision.lower()} assignment ({member.case_role}) on {case.title}."
+                + (f" Reason: {member.response_note}" if member.response_note else "")
+            ),
             category="CASE",
-            link_path=f"/cases",
+            link_path="/cases",
+            dedupe_key=f"case:assign:resp:{case.id}:{current_user.id}:{payload.decision}",
+            source_entity_type="case",
+            source_entity_id=case.id,
         )
-        record_security_audit(
-            db,
-            event_type="CASE_MEMBER_ASSIGN",
-            actor_email=current_user.email,
-            user_id=current_user.id,
-            entity_type="case",
-            entity_id=case.id,
-            request=request,
-            details={"member_id": target.id, "case_role": payload.case_role},
-        )
-        db.commit()
-    return {"message": "Member assigned to case."}
+
+    record_security_audit(
+        db,
+        event_type=f"CASE_ASSIGNMENT_{payload.decision}",
+        actor_email=current_user.email,
+        user_id=current_user.id,
+        entity_type="case",
+        entity_id=case.id,
+        request=request,
+        details={"case_number": case.case_number, "case_role": member.case_role, "note": member.response_note},
+    )
+    db.commit()
+    db.refresh(member)
+    assigner = db.execute(select(User).where(User.id == (member.assigned_by or case.owner_id))).scalar_one_or_none()
+    return CaseAssignmentResponse(
+        case_id=case.id,
+        case_number=case.case_number,
+        case_title=case.title,
+        case_priority=case.priority,
+        case_status=case.status,
+        case_role=member.case_role,
+        assignment_status=member.assignment_status,
+        assigned_by_id=member.assigned_by or case.owner_id,
+        assigned_by_name=assigner.full_name if assigner else None,
+        assigned_at=member.assigned_at,
+        responded_at=member.responded_at,
+        response_note=member.response_note,
+    )
 
 
 @router.delete("/{case_id}/members/{user_id}")

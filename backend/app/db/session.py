@@ -70,6 +70,16 @@ def ensure_sqlite_migrations(target_engine) -> None:
             ("tool_name", "VARCHAR(128) NOT NULL DEFAULT 'Forensic Workbench'"),
             ("tool_version", "VARCHAR(64) NOT NULL DEFAULT '1.0'"),
         ],
+        "case_members": [
+            ("assignment_status", "VARCHAR(24) NOT NULL DEFAULT 'ACCEPTED'"),
+            ("responded_at", "DATETIME"),
+            ("response_note", "TEXT NOT NULL DEFAULT ''"),
+        ],
+        "notifications": [
+            ("dedupe_key", "VARCHAR(160)"),
+            ("source_entity_type", "VARCHAR(32)"),
+            ("source_entity_id", "VARCHAR(64)"),
+        ],
     }
     with target_engine.begin() as conn:
         for table, cols in column_migrations.items():
@@ -79,9 +89,12 @@ def ensure_sqlite_migrations(target_engine) -> None:
                 if col_name not in existing_names:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"))
 
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_notifications_dedupe_key ON notifications(dedupe_key)"))
         # Safely map legacy 3-role values to the 4-role model without losing any user accounts
         conn.execute(text("UPDATE users SET role = 'Forensic Investigator' WHERE role = 'Investigator'"))
         conn.execute(text("UPDATE users SET role = 'Senior Investigator / Supervisor' WHERE role = 'Verifier'"))
+        # Safely normalize historical APPROVED approvals to ACCEPTED
+        conn.execute(text("UPDATE approval_requests SET status = 'ACCEPTED' WHERE status = 'APPROVED'"))
 
 
 def configure_engine(database_url: str) -> None:

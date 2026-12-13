@@ -18,7 +18,7 @@ import {
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, notifyNotificationsUpdated } from "../lib/api";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { canCloseCase, canCreateCase, canDeleteEmptyCase, canEditCase, isAdmin } from "../lib/roles";
 import type { CaseDocument, CaseNote, CaseTimelineEvent, DirectoryUser, ForensicCase } from "../types";
@@ -29,6 +29,7 @@ interface CaseMemberItem {
   email: string;
   role: string;
   case_role: string;
+  assignment_status?: "PENDING" | "ACCEPTED" | "REJECTED";
   assigned_at: string;
 }
 
@@ -326,8 +327,12 @@ export function CasesPage() {
     if (!assignCaseId || !assignUserId) return;
     setError(null);
     try {
-      await api.post(`/cases/${assignCaseId}/members`, { user_id: assignUserId, case_role: assignRole });
-      setSuccess("Member assigned to case.");
+      const resp = await api.post<{ message?: string }>(`/cases/${assignCaseId}/members`, {
+        user_id: assignUserId,
+        case_role: assignRole,
+      });
+      setSuccess(resp.message || "Member assigned to case.");
+      notifyNotificationsUpdated();
       if (expandedMembersCaseId === assignCaseId) {
         await loadMembers(assignCaseId);
       }
@@ -788,6 +793,19 @@ export function CasesPage() {
                           </div>
                           <div className="flex items-center gap-2">
                             <Badge variant="cyan">{m.case_role}</Badge>
+                            {m.assignment_status && (
+                              <Badge
+                                variant={
+                                  m.assignment_status === "ACCEPTED"
+                                    ? "emerald"
+                                    : m.assignment_status === "REJECTED"
+                                      ? "red"
+                                      : "amber"
+                                }
+                              >
+                                {m.assignment_status}
+                              </Badge>
+                            )}
                             {allowEdit && m.user_id !== c.owner_id && (isAdmin(user?.role) || c.owner_id === user?.id) && (
                               <button
                                 type="button"

@@ -284,6 +284,8 @@ export interface AppNotification {
   message: string;
   category: string;
   link_path: string | null;
+  source_entity_type?: string | null;
+  source_entity_id?: string | null;
   is_read: boolean;
   created_at: string;
 }
@@ -293,15 +295,55 @@ export interface ApprovalRequest {
   request_type: "CASE_CLOSURE" | "LEGAL_HOLD_RELEASE" | "EVIDENCE_ARCHIVE" | "EVIDENCE_DISPOSITION";
   entity_type: "case" | "evidence";
   entity_id: string;
+  entity_label?: string | null;
   requested_by_id: string;
   requested_by_name: string | null;
   reason: string;
-  status: "PENDING" | "APPROVED" | "REJECTED";
+  status: "PENDING" | "ACCEPTED" | "APPROVED" | "REJECTED";
   reviewed_by_id: string | null;
   reviewed_by_name: string | null;
   review_note: string;
   reviewed_at: string | null;
   created_at: string;
+}
+
+export interface CaseAssignment {
+  case_id: string;
+  case_number: string;
+  case_title: string;
+  case_priority: string;
+  case_status: string;
+  case_role: string;
+  assignment_status: "PENDING" | "ACCEPTED" | "REJECTED";
+  assigned_by_id: string | null;
+  assigned_by_name: string | null;
+  assigned_at: string;
+  responded_at: string | null;
+  response_note: string;
+}
+
+export interface AdminOverview {
+  total_users: number;
+  active_users: number;
+  inactive_users: number;
+  verified_users: number;
+  users_by_role: Record<string, number>;
+  pending_approvals_count: number;
+  pending_custody_count: number;
+  pending_custody: {
+    id: string;
+    evidence_id: string;
+    evidence_code: string;
+    evidence_title: string;
+    sender_name: string;
+    receiver_name: string;
+    location: string;
+    created_at: string;
+  }[];
+  security_alerts_count: number;
+  integrity_mismatch_count: number;
+  access_audit_count: number;
+  security_audit_count: number;
 }
 
 export interface SystemHealth {

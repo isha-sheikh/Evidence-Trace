@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Lock, ShieldEllipsis } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { ApiError } from "../lib/api";
+import { ApiError, SESSION_EXPIRED_NOTICE_KEY } from "../lib/api";
 import { trackEvent } from "../lib/analytics";
 import { ErrorAlert } from "../components/ui/Primitives";
 
@@ -17,7 +17,16 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [needsVerify, setNeedsVerify] = useState(false);
+
+  useEffect(() => {
+    const notice = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY);
+    if (notice) {
+      setSessionNotice(notice);
+      sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,6 +67,11 @@ export function LoginPage() {
           <p className="text-xs text-slate-400">JWT-authenticated access with RBAC and PostgreSQL RLS</p>
         </div>
 
+        {sessionNotice && !error && (
+          <div className="rounded-lg border border-amber-500/35 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
+            {sessionNotice}
+          </div>
+        )}
         <ErrorAlert message={error} />
         {needsVerify && (
           <div className="rounded-lg border border-cyan-500/35 bg-cyan-950/30 px-3.5 py-2.5 text-xs text-cyan-200 flex items-center justify-between gap-2">

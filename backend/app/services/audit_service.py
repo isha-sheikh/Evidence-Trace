@@ -6,6 +6,7 @@ import uuid
 from typing import Any, Literal
 
 from fastapi import Request
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.rate_limit import get_client_ip
@@ -107,14 +108,57 @@ def create_notification(
     message: str,
     category: str = "SYSTEM",
     link_path: str | None = None,
+    dedupe_key: str | None = None,
+    source_entity_type: str | None = None,
+    source_entity_id: str | None = None,
 ) -> Notification:
+    if dedupe_key:
+        existing = (
+            db.execute(
+                select(Notification).where(
+                    Notification.user_id == user_id,
+                    Notification.dedupe_key == dedupe_key[:160],
+                    Notification.is_read.is_(False),
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if existing is not None:
+            return existing
+
     notif = Notification(
         user_id=user_id,
         title=title[:200],
         message=message,
         category=category[:32],
         link_path=link_path[:255] if link_path else None,
+        dedupe_key=dedupe_key[:160] if dedupe_key else None,
+        source_entity_type=source_entity_type[:32] if source_entity_type else None,
+        source_entity_id=source_entity_id[:64] if source_entity_id else None,
     )
     db.add(notif)
     db.flush()
     return notif
+
+
+def resolve_workflow_notifications(
+    db: Session,
+    *,
+    user_id: str | None,
+    source_entity_type: str,
+    source_entity_id: str,
+) -> None:
+    """Immediately mark workflow notifications read when the related decision completes."""
+    stmt = (
+        update(Notification)
+        .where(
+            Notification.source_entity_type == source_entity_type,
+            Notification.source_entity_id == source_entity_id,
+            Notification.is_read.is_(False),
+        )
+        .values(is_read=True)
+    )
+    if user_id is not None:
+        stmt = stmt.where(Notification.user_id == user_id)
+    db.execute(stmt)

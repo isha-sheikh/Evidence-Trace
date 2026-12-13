@@ -14,7 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user
-from app.core.permissions import CAN_READ_ALL_CASES, normalize_role
+from app.core.permissions import CAN_READ_ALL_CASES, ROLE_ADMIN, normalize_role
 from app.core.rate_limit import limit_upload
 from app.core.security import compute_sha256_bytes
 from app.db.models import EvidenceItem, ForensicCase, User, VerificationLog
@@ -113,6 +113,35 @@ def _record_verification(
         },
         blockchain_tx_id=tx.tx_id,
     )
+    if not is_match:
+        case_row = db.execute(select(ForensicCase).where(ForensicCase.id == ev.case_id)).scalar_one_or_none()
+        admins = db.execute(
+            select(User).where(
+                User.role == ROLE_ADMIN,
+                User.is_active.is_(True),
+                User.is_verified.is_(True),
+                User.is_deleted.is_(False),
+            )
+        ).scalars().all()
+        recipient_ids = {ev.current_custodian_id, current_user.id, *(adm.id for adm in admins)}
+        if case_row:
+            recipient_ids.add(case_row.owner_id)
+        for uid in recipient_ids:
+            create_notification(
+                db,
+                user_id=uid,
+                title=f"Security Alert: Integrity Mismatch on {ev.evidence_code}",
+                message=(
+                    f"Verification run {verification_id[:8]} reported hash divergence for {ev.title} ({filename}). "
+                    f"Registered baseline remains protected; review verification certificate."
+                ),
+                category="SECURITY",
+                link_path=f"/verify?evidenceId={ev.id}",
+                dedupe_key=f"verify:mismatch:{verification_id}:{uid}",
+                source_entity_type="verification",
+                source_entity_id=verification_id,
+            )
+
     db.commit()
     db.refresh(log)
     return _verify_to_response(db, log)
@@ -292,6 +321,9 @@ def simulate_tamper_detection(
         ),
         category="SECURITY",
         link_path=f"/verify?evidenceId={ev.id}",
+        dedupe_key=f"tamper:sim:{simulation_id}:{current_user.id}",
+        source_entity_type="evidence",
+        source_entity_id=ev.id,
     )
     db.commit()
 

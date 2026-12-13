@@ -1,19 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Bell, CheckCheck, CheckCircle2, ClipboardCheck, XCircle } from "lucide-react";
+import { ArrowRightLeft, Bell, CheckCheck, CheckCircle2, ClipboardCheck, FolderKanban, PlusCircle, XCircle } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, notifyNotificationsUpdated } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import { canReviewApprovals, isAdmin } from "../lib/roles";
-import type { AppNotification, ApprovalRequest } from "../types";
+import { canCreateApprovalRequest, canReviewApprovals, isAdmin } from "../lib/roles";
+import type { AppNotification, ApprovalRequest, CaseAssignment, CustodyEvent, EvidenceItem, ForensicCase } from "../types";
 
 export function NotificationsApprovalsPage() {
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
+  const [assignments, setAssignments] = useState<CaseAssignment[]>([]);
+  const [pendingCustody, setPendingCustody] = useState<CustodyEvent[]>([]);
+  const [casesList, setCasesList] = useState<ForensicCase[]>([]);
+  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
+
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [assignmentNotes, setAssignmentNotes] = useState<Record<string, string>>({});
+  const [custodyNotes, setCustodyNotes] = useState<Record<string, string>>({});
+
+  // Request Approval Form
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [reqType, setReqType] = useState<ApprovalRequest["request_type"]>("CASE_CLOSURE");
+  const [reqEntityType, setReqEntityType] = useState<"case" | "evidence">("case");
+  const [reqEntityId, setReqEntityId] = useState("");
+  const [reqReason, setReqReason] = useState("");
+  const [submittingReq, setSubmittingReq] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -22,18 +38,29 @@ export function NotificationsApprovalsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [notifs, apps] = await Promise.all([
+      const [notifs, apps, assigns, cust, cases, evs] = await Promise.all([
         api.get<AppNotification[]>("/notifications"),
         api.get<ApprovalRequest[]>("/approvals"),
+        api.get<CaseAssignment[]>("/cases/assignments/pending"),
+        api.get<CustodyEvent[]>("/custody?status=PENDING"),
+        api.get<ForensicCase[]>("/cases").catch(() => []),
+        api.get<EvidenceItem[]>("/evidence").catch(() => []),
       ]);
       setNotifications(notifs);
       setApprovals(apps);
+      setAssignments(assigns);
+      setPendingCustody(
+        cust.filter((c) => c.receiver_id === user?.id || isAdmin(user?.role))
+      );
+      setCasesList(cases);
+      setEvidenceList(evs);
+      notifyNotificationsUpdated();
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Failed to load notifications and approvals.");
+      setError(err instanceof ApiError ? err.detail : "Failed to load notifications and workflows.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     void loadAll();
@@ -43,6 +70,7 @@ export function NotificationsApprovalsPage() {
     try {
       await api.post(`/notifications/${id}/read`);
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+      notifyNotificationsUpdated();
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to mark notification read.");
     }
@@ -52,19 +80,52 @@ export function NotificationsApprovalsPage() {
     try {
       await api.post("/notifications/read-all");
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      notifyNotificationsUpdated();
       setSuccess("All notifications marked as read.");
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to update notifications.");
     }
   };
 
-  const decideApproval = async (id: string, decision: "APPROVED" | "REJECTED") => {
+  const handleSubmitApprovalRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError(null);
     setSuccess(null);
+    if (!reqEntityId || reqReason.trim().length < 5) {
+      setError("Select a target case/evidence item and provide a justification (at least 5 characters).");
+      return;
+    }
+    setSubmittingReq(true);
+    try {
+      await api.post("/approvals", {
+        request_type: reqType,
+        entity_type: reqEntityType,
+        entity_id: reqEntityId,
+        reason: reqReason.trim(),
+      });
+      setSuccess(`Approval request (${reqType}) submitted to authorized reviewers.`);
+      setReqReason("");
+      setShowRequestForm(false);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Failed to submit approval request.");
+    } finally {
+      setSubmittingReq(false);
+    }
+  };
+
+  const decideApproval = async (id: string, decision: "ACCEPTED" | "REJECTED") => {
+    setError(null);
+    setSuccess(null);
+    const note = (reviewNotes[id] || "").trim();
+    if (decision === "REJECTED" && note.length < 3) {
+      setError("Provide a rejection reason note (at least 3 characters) when rejecting an approval request.");
+      return;
+    }
     try {
       await api.post(`/approvals/${id}/decision`, {
         decision,
-        review_note: (reviewNotes[id] || "").trim(),
+        review_note: note,
       });
       setSuccess(`Approval request ${decision.toLowerCase()}.`);
       await loadAll();
@@ -73,156 +134,413 @@ export function NotificationsApprovalsPage() {
     }
   };
 
+  const decideAssignment = async (caseId: string, decision: "ACCEPTED" | "REJECTED") => {
+    setError(null);
+    setSuccess(null);
+    const note = (assignmentNotes[caseId] || "").trim();
+    if (decision === "REJECTED" && note.length < 3) {
+      setError("Provide a reason note (at least 3 characters) when declining a case assignment.");
+      return;
+    }
+    try {
+      await api.post(`/cases/${caseId}/members/respond`, { decision, note });
+      setSuccess(`Case assignment ${decision.toLowerCase()}. Assigner has been notified.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Failed to submit case assignment decision.");
+    }
+  };
+
+  const decideCustody = async (eventId: string, decision: "ACKNOWLEDGED" | "REJECTED") => {
+    setError(null);
+    setSuccess(null);
+    const note = (custodyNotes[eventId] || "").trim();
+    if (decision === "REJECTED" && note.length < 3) {
+      setError("Provide a rejection reason note (at least 3 characters) when rejecting a custody transfer.");
+      return;
+    }
+    try {
+      await api.post(`/custody/${eventId}/acknowledge`, {
+        decision,
+        acknowledgement_note: note || "Received and verified in custody",
+      });
+      setSuccess(`Custody transfer ${decision.toLowerCase()}. Sender notified.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Failed to acknowledge custody transfer.");
+    }
+  };
+
   const canReview = canReviewApprovals(user?.role);
+  const canRequest = canCreateApprovalRequest(user?.role);
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   return (
     <AppShell
       title="Notifications & Approval Workflows"
-      subtitle="Real-time forensic alerts, custody notices, legal-hold release approvals, and case closure sign-offs"
+      subtitle="Persistent workflow alerts, case assignment acknowledgements, custody decisions, and governance approvals"
       actions={
-        unreadCount > 0 && (
-          <button
-            type="button"
-            onClick={() => void markAllRead()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
-          >
-            <CheckCheck className="h-3.5 w-3.5" /> Mark All Read ({unreadCount})
-          </button>
-        )
+        <div className="flex flex-wrap gap-2">
+          {canRequest && (
+            <button
+              type="button"
+              onClick={() => setShowRequestForm((s) => !s)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            >
+              <PlusCircle className="h-3.5 w-3.5" />
+              {showRequestForm ? "Hide Request Form" : "Request Approval"}
+            </button>
+          )}
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void markAllRead()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+            >
+              <CheckCheck className="h-3.5 w-3.5" /> Mark All Read ({unreadCount})
+            </button>
+          )}
+        </div>
       }
     >
       <ErrorAlert message={error} />
       <SuccessAlert message={success} />
 
+      {showRequestForm && canRequest && (
+        <Card glow>
+          <h2 className="text-sm font-semibold text-white mb-3 flex items-center gap-2">
+            <ClipboardCheck className="h-4 w-4 text-cyan-400" />
+            Submit Governance Approval Request
+          </h2>
+          <form onSubmit={handleSubmitApprovalRequest} className="grid gap-3 sm:grid-cols-3 text-xs">
+            <select
+              value={reqType}
+              onChange={(e) => {
+                const nextType = e.target.value as ApprovalRequest["request_type"];
+                setReqType(nextType);
+                setReqEntityType(nextType === "CASE_CLOSURE" ? "case" : "evidence");
+                setReqEntityId("");
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-white"
+            >
+              <option value="CASE_CLOSURE">Case Closure Approval</option>
+              <option value="EVIDENCE_ARCHIVE">Evidence Archive Approval</option>
+              <option value="LEGAL_HOLD_RELEASE">Legal Hold Release (Admin Only)</option>
+              <option value="EVIDENCE_DISPOSITION">Evidence Disposition (Admin Only)</option>
+            </select>
+            <select
+              required
+              value={reqEntityId}
+              onChange={(e) => setReqEntityId(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-white sm:col-span-2"
+            >
+              <option value="">
+                {reqEntityType === "case" ? "Select target case..." : "Select target evidence..."}
+              </option>
+              {reqEntityType === "case"
+                ? casesList.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.case_number} — {c.title} ({c.status})
+                    </option>
+                  ))
+                : evidenceList.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.evidence_code} — {ev.title} ({ev.disposition_status})
+                    </option>
+                  ))}
+            </select>
+            <input
+              type="text"
+              required
+              minLength={5}
+              value={reqReason}
+              onChange={(e) => setReqReason(e.target.value)}
+              placeholder="Formal justification / authorization reason..."
+              className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-white"
+            />
+            <button
+              type="submit"
+              disabled={submittingReq}
+              className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+            >
+              {submittingReq ? "Submitting..." : "Submit Approval Request"}
+            </button>
+          </form>
+        </Card>
+      )}
+
       {loading ? (
         <LoadingState />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="space-y-4">
-            <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Bell className="h-4 w-4 text-cyan-400" />
-              Notifications ({notifications.length})
-            </h2>
-            {notifications.length === 0 ? (
-              <EmptyState
-                title="No Notifications"
-                description="Custody transfers, case assignments, and approval updates will appear here automatically."
-              />
-            ) : (
-              <div className="space-y-2.5">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`rounded-lg border p-3 text-xs space-y-1.5 ${
-                      n.is_read ? "border-slate-800 bg-slate-950/50" : "border-cyan-500/35 bg-cyan-950/20"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Badge variant={n.is_read ? "slate" : "cyan"}>{n.category}</Badge>
-                        <span className="font-semibold text-white">{n.title}</span>
-                      </div>
-                      <span className="text-slate-500 whitespace-nowrap">{formatDateTime(n.created_at)}</span>
-                    </div>
-                    <p className="text-slate-300">{n.message}</p>
-                    <div className="flex items-center justify-between pt-1">
-                      {n.link_path ? (
-                        <Link to={n.link_path} className="text-cyan-400 hover:underline">
-                          Open Workspace →
-                        </Link>
-                      ) : (
-                        <span />
-                      )}
-                      {!n.is_read && (
-                        <button
-                          type="button"
-                          onClick={() => void markRead(n.id)}
-                          className="cursor-pointer text-[11px] text-teal-300 hover:underline"
-                        >
-                          Mark Read
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card className="space-y-4">
-            <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-              <ClipboardCheck className="h-4 w-4 text-teal-400" />
-              Approval Workflows ({approvals.length})
-            </h2>
-            {approvals.length === 0 ? (
-              <EmptyState
-                title="No Approval Requests"
-                description="Requests for legal-hold release, archival, disposition, or case closure appear here."
-              />
-            ) : (
-              <div className="space-y-3">
-                {approvals.map((a) => {
-                  const canAct =
-                    a.status === "PENDING" &&
-                    canReview &&
-                    (isAdmin(user?.role) ||
-                      (a.request_type !== "LEGAL_HOLD_RELEASE" && a.request_type !== "EVIDENCE_DISPOSITION"));
-                  return (
-                    <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="teal">{a.request_type}</Badge>
-                          <span className="font-mono text-slate-300">
-                            {a.entity_type}:{a.entity_id.slice(0, 8)}
-                          </span>
+        <div className="space-y-6">
+          {(assignments.length > 0 || pendingCustody.length > 0) && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Card className="space-y-3">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <FolderKanban className="h-4 w-4 text-cyan-400" />
+                  Case Assignment Acknowledgements ({assignments.length})
+                </h2>
+                {assignments.length === 0 ? (
+                  <p className="text-xs text-slate-400">No case assignments assigned to you.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {assignments.map((a) => (
+                      <div key={a.case_id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-mono font-semibold text-cyan-300">{a.case_number}</span>{" "}
+                            <span className="font-medium text-white">{a.case_title}</span>
+                          </div>
+                          <Badge
+                            variant={
+                              a.assignment_status === "ACCEPTED"
+                                ? "emerald"
+                                : a.assignment_status === "REJECTED"
+                                  ? "red"
+                                  : "amber"
+                            }
+                          >
+                            {a.assignment_status}
+                          </Badge>
                         </div>
-                        <Badge variant={a.status === "APPROVED" ? "emerald" : a.status === "REJECTED" ? "red" : "amber"}>
-                          {a.status}
-                        </Badge>
-                      </div>
-                      <div className="text-slate-300">
-                        Requested by <span className="text-white">{a.requested_by_name || a.requested_by_id}</span> •{" "}
-                        {formatDateTime(a.created_at)}
-                      </div>
-                      <div className="text-slate-400">Reason: {a.reason}</div>
-                      {a.reviewed_at && (
                         <div className="text-slate-400">
-                          Reviewed by {a.reviewed_by_name || a.reviewed_by_id} at {formatDateTime(a.reviewed_at)}
-                          {a.review_note ? ` — "${a.review_note}"` : ""}
+                          Role: <span className="text-slate-200">{a.case_role}</span> • Assigned by{" "}
+                          <span className="text-slate-200">{a.assigned_by_name || "Lead Investigator"}</span> •{" "}
+                          {formatDateTime(a.assigned_at)}
                         </div>
-                      )}
-                      {canAct && (
+                        {a.assignment_status === "PENDING" ? (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={assignmentNotes[a.case_id] || ""}
+                              onChange={(e) =>
+                                setAssignmentNotes((prev) => ({ ...prev, [a.case_id]: e.target.value }))
+                              }
+                              placeholder="Note / rejection reason"
+                              className="flex-1 min-w-[140px] rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void decideAssignment(a.case_id, "ACCEPTED")}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1 text-emerald-200 hover:bg-emerald-500/30"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void decideAssignment(a.case_id, "REJECTED")}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-rose-500/20 border border-rose-500/40 px-2.5 py-1 text-rose-200 hover:bg-rose-500/30"
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Reject
+                            </button>
+                          </div>
+                        ) : (
+                          a.response_note && <div className="text-slate-400">Note: {a.response_note}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card className="space-y-3">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <ArrowRightLeft className="h-4 w-4 text-teal-400" />
+                  Pending Custody Transfer Acknowledgements ({pendingCustody.length})
+                </h2>
+                {pendingCustody.length === 0 ? (
+                  <p className="text-xs text-slate-400">No incoming custody transfers awaiting your acknowledgement.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {pendingCustody.map((c) => (
+                      <div key={c.id} className="rounded-lg border border-amber-500/30 bg-slate-950/70 p-3 text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-mono font-semibold text-cyan-300">{c.evidence_code || c.evidence_id}</span>{" "}
+                            <span className="text-white">{c.evidence_title}</span>
+                          </div>
+                          <Badge variant="amber">{c.status}</Badge>
+                        </div>
+                        <div className="text-slate-300">
+                          From: <span className="text-white">{c.sender_name || c.sender_id}</span> → Location:{" "}
+                          <span className="text-cyan-200">{c.location}</span>
+                        </div>
+                        <div className="text-slate-400">Purpose: {c.purpose}</div>
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <input
                             type="text"
-                            value={reviewNotes[a.id] || ""}
-                            onChange={(e) => setReviewNotes((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                            placeholder="Review note (optional)"
+                            value={custodyNotes[c.id] || ""}
+                            onChange={(e) => setCustodyNotes((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                            placeholder="Verification note / rejection reason"
                             className="flex-1 min-w-[140px] rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white"
                           />
                           <button
                             type="button"
-                            onClick={() => void decideApproval(a.id, "APPROVED")}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1 text-xs text-emerald-200 hover:bg-emerald-500/30"
+                            onClick={() => void decideCustody(c.id, "ACKNOWLEDGED")}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1 text-emerald-200 hover:bg-emerald-500/30"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Accept
                           </button>
                           <button
                             type="button"
-                            onClick={() => void decideApproval(a.id, "REJECTED")}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded bg-rose-500/20 border border-rose-500/40 px-2.5 py-1 text-xs text-rose-200 hover:bg-rose-500/30"
+                            onClick={() => void decideCustody(c.id, "REJECTED")}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded bg-rose-500/20 border border-rose-500/40 px-2.5 py-1 text-rose-200 hover:bg-rose-500/30"
                           >
                             <XCircle className="h-3.5 w-3.5" /> Reject
                           </button>
                         </div>
-                      )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card className="space-y-4">
+              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Bell className="h-4 w-4 text-cyan-400" />
+                Notifications ({notifications.length}) — Read state is independent from Accept/Reject actions
+              </h2>
+              {notifications.length === 0 ? (
+                <EmptyState
+                  title="No Notifications"
+                  description="Custody transfers, case assignments, security alerts, and approval updates appear here automatically."
+                />
+              ) : (
+                <div className="space-y-2.5 max-h-[540px] overflow-y-auto">
+                  {notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`rounded-lg border p-3 text-xs space-y-1.5 ${
+                        n.is_read ? "border-slate-800 bg-slate-950/50" : "border-cyan-500/35 bg-cyan-950/20"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Badge variant={n.category === "SECURITY" ? "red" : n.is_read ? "slate" : "cyan"}>
+                            {n.category}
+                          </Badge>
+                          <span className="font-semibold text-white">{n.title}</span>
+                        </div>
+                        <span className="text-slate-500 whitespace-nowrap">{formatDateTime(n.created_at)}</span>
+                      </div>
+                      <p className="text-slate-300">{n.message}</p>
+                      <div className="flex items-center justify-between pt-1">
+                        {n.link_path ? (
+                          <Link to={n.link_path} className="text-cyan-400 hover:underline">
+                            Open Workspace →
+                          </Link>
+                        ) : (
+                          <span />
+                        )}
+                        {!n.is_read && (
+                          <button
+                            type="button"
+                            onClick={() => void markRead(n.id)}
+                            className="cursor-pointer text-[11px] text-teal-300 hover:underline"
+                          >
+                            Mark Read (Dismiss Only)
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </Card>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card className="space-y-4">
+              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                <ClipboardCheck className="h-4 w-4 text-teal-400" />
+                Approval Workflows &amp; Decision History ({approvals.length})
+              </h2>
+              {approvals.length === 0 ? (
+                <EmptyState
+                  title="No Approval Requests"
+                  description="Requests for legal-hold release, archival, disposition, or case closure appear here."
+                />
+              ) : (
+                <div className="space-y-3 max-h-[540px] overflow-y-auto">
+                  {approvals.map((a) => {
+                    const isSelf = a.requested_by_id === user?.id;
+                    const canAct =
+                      a.status === "PENDING" &&
+                      canReview &&
+                      !isSelf &&
+                      (isAdmin(user?.role) ||
+                        (a.request_type !== "LEGAL_HOLD_RELEASE" && a.request_type !== "EVIDENCE_DISPOSITION"));
+                    return (
+                      <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="teal">{a.request_type}</Badge>
+                            <span className="font-mono text-slate-200">
+                              {a.entity_label || `${a.entity_type}:${a.entity_id.slice(0, 8)}`}
+                            </span>
+                          </div>
+                          <Badge
+                            variant={
+                              a.status === "ACCEPTED" || a.status === "APPROVED"
+                                ? "emerald"
+                                : a.status === "REJECTED"
+                                  ? "red"
+                                  : "amber"
+                            }
+                          >
+                            {a.status === "APPROVED" ? "ACCEPTED" : a.status}
+                          </Badge>
+                        </div>
+                        <div className="text-slate-300">
+                          Requested by <span className="text-white">{a.requested_by_name || a.requested_by_id}</span> •{" "}
+                          {formatDateTime(a.created_at)}
+                        </div>
+                        <div className="text-slate-400">Reason: {a.reason}</div>
+                        {a.reviewed_at && (
+                          <div className="text-slate-300 rounded border border-slate-800 bg-slate-900/50 px-2.5 py-1.5">
+                            Decision by <span className="text-white">{a.reviewed_by_name || a.reviewed_by_id}</span> at{" "}
+                            {formatDateTime(a.reviewed_at)}
+                            {a.review_note ? ` — "${a.review_note}"` : ""}
+                          </div>
+                        )}
+                        {a.status === "PENDING" && isSelf && canReview && (
+                          <div className="text-[11px] text-amber-300">
+                            Segregation of duties: another authorized reviewer must decide your request.
+                          </div>
+                        )}
+                        {canAct && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={reviewNotes[a.id] || ""}
+                              onChange={(e) => setReviewNotes((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                              placeholder="Review note / rejection reason"
+                              className="flex-1 min-w-[140px] rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void decideApproval(a.id, "ACCEPTED")}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1 text-xs text-emerald-200 hover:bg-emerald-500/30"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void decideApproval(a.id, "REJECTED")}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded bg-rose-500/20 border border-rose-500/40 px-2.5 py-1 text-xs text-rose-200 hover:bg-rose-500/30"
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+          </div>
         </div>
       )}
     </AppShell>

@@ -1,14 +1,29 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, ShieldAlert, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Server, ShieldAlert, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { api, ApiError } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { ALL_ROLES } from "../lib/roles";
-import type { RolePermissionMatrix, SecurityAuditLog, User, UserRole, VerificationResult } from "../types";
+import type {
+  AdminOverview,
+  AdminSystemConfig,
+  ApprovalRequest,
+  RolePermissionMatrix,
+  SecurityAuditLog,
+  SystemHealth,
+  User,
+  UserRole,
+  VerificationResult,
+} from "../types";
 
 export function AdminUsersPage() {
   const [users, setUsers] = useState<User[]>([]);
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>([]);
+  const [sysHealth, setSysHealth] = useState<SystemHealth | null>(null);
+  const [sysConfig, setSysConfig] = useState<AdminSystemConfig | null>(null);
   const [securityEvents, setSecurityEvents] = useState<SecurityAuditLog[]>([]);
   const [integrityMismatches, setIntegrityMismatches] = useState<VerificationResult[]>([]);
   const [permMatrix, setPermMatrix] = useState<RolePermissionMatrix | null>(null);
@@ -26,21 +41,33 @@ export function AdminUsersPage() {
     password: "",
   });
 
-  useEffect(() => {
+  const refreshGovernance = () => {
     Promise.all([
       api.get<User[]>("/users"),
+      api.get<AdminOverview>("/users/admin/overview"),
+      api.get<ApprovalRequest[]>("/approvals"),
+      api.get<SystemHealth>("/system/health"),
+      api.get<AdminSystemConfig>("/system/config"),
       api.get<SecurityAuditLog[]>("/audit/security"),
       api.get<VerificationResult[]>("/verify/history"),
       api.get<RolePermissionMatrix>("/users/permissions"),
     ])
-      .then(([uList, secList, verList, matrix]) => {
+      .then(([uList, ov, apps, health, cfg, secList, verList, matrix]) => {
         setUsers(uList);
+        setOverview(ov);
+        setPendingApprovals(apps.filter((a) => a.status === "PENDING"));
+        setSysHealth(health);
+        setSysConfig(cfg);
         setSecurityEvents(secList.slice(0, 20));
         setIntegrityMismatches(verList.filter((v) => v.result === "MISMATCH_MODIFIED").slice(0, 10));
         setPermMatrix(matrix);
       })
       .catch((err) => setError(err instanceof ApiError ? err.detail : "Failed to load admin governance data."))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    refreshGovernance();
   }, []);
 
   const updateUser = async (userId: string, patch: { role?: UserRole; is_active?: boolean; is_verified?: boolean }) => {
@@ -50,8 +77,12 @@ export function AdminUsersPage() {
       const updated = await api.patch<User>(`/users/${userId}`, patch);
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
       setSuccess(`Updated account permissions for ${updated.email}.`);
-      const secList = await api.get<SecurityAuditLog[]>("/audit/security");
+      const [secList, ov] = await Promise.all([
+        api.get<SecurityAuditLog[]>("/audit/security"),
+        api.get<AdminOverview>("/users/admin/overview"),
+      ]);
       setSecurityEvents(secList.slice(0, 20));
+      setOverview(ov);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to update user.");
     }
@@ -81,8 +112,12 @@ export function AdminUsersPage() {
         role: "Police Officer",
         password: "",
       });
-      const secList = await api.get<SecurityAuditLog[]>("/audit/security");
+      const [secList, ov] = await Promise.all([
+        api.get<SecurityAuditLog[]>("/audit/security"),
+        api.get<AdminOverview>("/users/admin/overview"),
+      ]);
       setSecurityEvents(secList.slice(0, 20));
+      setOverview(ov);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to create user.");
     }
@@ -182,6 +217,62 @@ export function AdminUsersPage() {
         <LoadingState />
       ) : (
         <div className="space-y-6">
+          {overview && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <Card>
+                  <div className="text-xs text-slate-400">Total Users</div>
+                  <div className="mt-1 text-2xl font-bold text-white">{overview.total_users}</div>
+                  <div className="mt-1 text-[11px] text-emerald-300">
+                    {overview.active_users} active / {overview.inactive_users} inactive
+                  </div>
+                </Card>
+                <Card>
+                  <div className="text-xs text-slate-400">Pending Approvals</div>
+                  <div className="mt-1 text-2xl font-bold text-amber-300">{overview.pending_approvals_count}</div>
+                  <Link to="/notifications" className="mt-1 inline-block text-[11px] text-cyan-400 hover:underline">
+                    Review queue →
+                  </Link>
+                </Card>
+                <Card>
+                  <div className="text-xs text-slate-400">Pending Custody Transfers</div>
+                  <div className="mt-1 text-2xl font-bold text-cyan-300">{overview.pending_custody_count}</div>
+                  <Link to="/custody" className="mt-1 inline-block text-[11px] text-cyan-400 hover:underline">
+                    Inspect transfers →
+                  </Link>
+                </Card>
+                <Card>
+                  <div className="text-xs text-slate-400">Security Alerts</div>
+                  <div className="mt-1 text-2xl font-bold text-rose-300">{overview.security_alerts_count}</div>
+                  <div className="mt-1 text-[11px] text-slate-400">
+                    {overview.security_audit_count} sec / {overview.access_audit_count} access logs
+                  </div>
+                </Card>
+                <Card>
+                  <div className="text-xs text-slate-400">Integrity Failures</div>
+                  <div className="mt-1 text-2xl font-bold text-rose-300">{overview.integrity_mismatch_count}</div>
+                  <Link to="/verify" className="mt-1 inline-block text-[11px] text-cyan-400 hover:underline">
+                    Verify vault →
+                  </Link>
+                </Card>
+              </div>
+
+              <Card>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+                  Registered Personnel Grouped by 4 System Roles
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                  {ALL_ROLES.map((role) => (
+                    <div key={role} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3.5 py-2.5 flex items-center justify-between">
+                      <span className="text-slate-200 font-medium">{role}</span>
+                      <Badge variant="cyan">{overview.users_by_role[role] ?? 0}</Badge>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </>
+          )}
+
           <Card className="overflow-x-auto p-0">
             <div className="flex items-center gap-2 border-b border-slate-800 px-5 py-3.5 text-sm font-semibold text-white">
               <Users className="h-4 w-4 text-cyan-400" /> Registered Accounts ({users.length})
@@ -312,6 +403,94 @@ export function AdminUsersPage() {
               )}
             </Card>
           </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <ClipboardCheck className="h-4 w-4 text-amber-400" />
+                  Pending Approval Requests ({pendingApprovals.length})
+                </h2>
+                <Link to="/notifications" className="text-xs text-cyan-400 hover:underline">Open Workflow →</Link>
+              </div>
+              {pendingApprovals.length === 0 ? (
+                <p className="text-xs text-slate-400">No pending approval requests.</p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
+                  {pendingApprovals.map((a) => (
+                    <div key={a.id} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-teal-300">{a.request_type}</span>{" "}
+                        <span className="text-slate-300">• {a.entity_label || a.entity_id.slice(0, 8)}</span>
+                        <div className="text-[11px] text-slate-400">By {a.requested_by_name || a.requested_by_id}</div>
+                      </div>
+                      <Badge variant="amber">{a.status}</Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <ArrowRightLeft className="h-4 w-4 text-cyan-400" />
+                  Pending Custody Transfers ({overview?.pending_custody_count ?? 0})
+                </h2>
+                <Link to="/custody" className="text-xs text-cyan-400 hover:underline">Manage Custody →</Link>
+              </div>
+              {!overview || overview.pending_custody.length === 0 ? (
+                <p className="text-xs text-slate-400">No custody transfers currently awaiting receiver acknowledgement.</p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
+                  {overview.pending_custody.map((c) => (
+                    <div key={c.id} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-cyan-300">{c.evidence_code}</span>
+                        <span className="text-[11px] text-slate-400">{formatDateTime(c.created_at)}</span>
+                      </div>
+                      <div className="text-slate-300">{c.sender_name} → {c.receiver_name} ({c.location})</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+
+          {sysConfig && sysHealth && (
+            <Card className="space-y-3">
+              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Server className="h-4 w-4 text-teal-400" />
+                System Health &amp; Redacted Security Configuration
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                  <div className="text-slate-400">Environment &amp; DB</div>
+                  <div className="mt-1 font-mono text-white">
+                    {sysConfig.app_env} • {sysHealth.database.dialect} ({sysHealth.database.connected ? "OK" : "ERR"})
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                  <div className="text-slate-400">Storage &amp; Crypto</div>
+                  <div className="mt-1 font-mono text-teal-300">
+                    {sysConfig.storage_backend} • {sysHealth.cryptography.file_encryption}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                  <div className="text-slate-400">Blockchain Mode</div>
+                  <div className="mt-1 font-mono text-cyan-300">
+                    {sysConfig.fabric_mode} ({sysConfig.fabric_channel_name})
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                  <div className="text-slate-400">Keys &amp; Email Mode</div>
+                  <div className="mt-1 font-mono text-emerald-300">
+                    JWT/AES/HMAC: {sysConfig.secrets_configured.jwt_secret && sysConfig.secrets_configured.aes_256_key ? "Configured" : "Check"} • {sysConfig.email_mode}
+                  </div>
+                </div>
+              </div>
+            </Card>
+          )}
 
           {permMatrix && (
             <Card className="overflow-x-auto p-0">

@@ -1,6 +1,12 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "") + "/api/v1";
 const TOKEN_KEY = "evidencetrace_token";
 export const SESSION_EXPIRED_EVENT = "evidencetrace:session-expired";
+export const SESSION_EXPIRED_NOTICE_KEY = "evidencetrace_session_notice";
+export const NOTIFICATIONS_UPDATED_EVENT = "evidencetrace:notifications-updated";
+
+export function notifyNotificationsUpdated(): void {
+  window.dispatchEvent(new CustomEvent(NOTIFICATIONS_UPDATED_EVENT));
+}
 
 export class ApiError extends Error {
   status: number;
@@ -25,29 +31,85 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+function parseJwtExpMs(token: string): number | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const json = atob(padded);
+    const payload = JSON.parse(json) as { exp?: number };
+    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function isTokenExpiringSoon(token: string, bufferMs = 45_000): boolean {
+  const expMs = parseJwtExpMs(token);
+  if (expMs === null) return true;
+  return expMs - Date.now() <= bufferMs;
+}
+
+const authChannel =
+  typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("evidencetrace_auth") : null;
+
+if (authChannel) {
+  authChannel.onmessage = (evt: MessageEvent<{ type: string; token?: string }>) => {
+    if (evt.data?.type === "token_refreshed" && evt.data.token) {
+      setStoredToken(evt.data.token);
+    } else if (evt.data?.type === "logged_out") {
+      setStoredToken(null);
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+    }
+  };
+}
+
 let activeRefreshPromise: Promise<string | null> | null = null;
+let lastRefreshedAtMs = 0;
+
+export function broadcastLogout(): void {
+  authChannel?.postMessage({ type: "logged_out" });
+}
 
 export async function refreshAccessToken(): Promise<string | null> {
   if (activeRefreshPromise) return activeRefreshPromise;
   activeRefreshPromise = (async () => {
-    try {
-      const res = await fetch(`${API_BASE}/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-      });
-      if (!res.ok) {
+    const doRefresh = async (): Promise<string | null> => {
+      // If another tab just updated session token moments ago, reuse it cleanly
+      const current = getStoredToken();
+      if (current && !isTokenExpiringSoon(current, 30_000) && Date.now() - lastRefreshedAtMs < 5000) {
+        return current;
+      }
+      try {
+        const res = await fetch(`${API_BASE}/auth/refresh`, {
+          method: "POST",
+          credentials: "include",
+        });
+        if (!res.ok) {
+          setStoredToken(null);
+          return null;
+        }
+        const data = (await res.json()) as { access_token?: string };
+        if (data.access_token) {
+          lastRefreshedAtMs = Date.now();
+          setStoredToken(data.access_token);
+          authChannel?.postMessage({ type: "token_refreshed", token: data.access_token });
+          return data.access_token;
+        }
         setStoredToken(null);
         return null;
+      } catch {
+        return null;
       }
-      const data = (await res.json()) as { access_token?: string };
-      if (data.access_token) {
-        setStoredToken(data.access_token);
-        return data.access_token;
+    };
+
+    try {
+      const navLocks = (navigator as Navigator & { locks?: { request: <T>(name: string, cb: () => Promise<T>) => Promise<T> } }).locks;
+      if (navLocks?.request) {
+        return await navLocks.request("evidencetrace_refresh_lock", doRefresh);
       }
-      setStoredToken(null);
-      return null;
-    } catch {
-      return null;
+      return await doRefresh();
     } finally {
       activeRefreshPromise = null;
     }
@@ -66,7 +128,13 @@ const SKIP_REFRESH_PATHS = new Set([
 ]);
 
 async function fetchWithAuthRetry(path: string, options: RequestInit, allowRetry = true): Promise<Response> {
-  const token = getStoredToken();
+  let token = getStoredToken();
+  // Proactively refresh expiring/expired access token before hitting protected API
+  if (token && allowRetry && !SKIP_REFRESH_PATHS.has(path) && isTokenExpiringSoon(token)) {
+    const refreshed = await refreshAccessToken();
+    token = refreshed || getStoredToken();
+  }
+
   const headers = new Headers(options.headers || {});
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
@@ -87,6 +155,7 @@ async function fetchWithAuthRetry(path: string, options: RequestInit, allowRetry
       return fetchWithAuthRetry(path, options, false);
     }
     setStoredToken(null);
+    sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, "Your session expired or became invalid. Please sign in again.");
     window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
   }
   return res;

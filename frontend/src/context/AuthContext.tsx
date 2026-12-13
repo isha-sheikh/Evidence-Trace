@@ -1,5 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, getStoredToken, refreshAccessToken, SESSION_EXPIRED_EVENT, setStoredToken } from "../lib/api";
+import {
+  api,
+  broadcastLogout,
+  getStoredToken,
+  refreshAccessToken,
+  SESSION_EXPIRED_EVENT,
+  SESSION_EXPIRED_NOTICE_KEY,
+  setStoredToken,
+} from "../lib/api";
 import type { User } from "../types";
 
 interface AuthContextValue {
@@ -52,6 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string): Promise<User> => {
+    sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
     const res = await api.post<{ access_token: string; user: User }>("/auth/login", {
       email,
       password,
@@ -69,8 +78,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // always clear local session even if token already expired
     } finally {
+      sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
       setStoredToken(null);
       setUser(null);
+      broadcastLogout();
     }
   }, []);
 

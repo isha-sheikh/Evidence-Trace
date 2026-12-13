@@ -3,7 +3,7 @@ import { ArrowRightLeft, CheckCircle2, XCircle } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, notifyNotificationsUpdated } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { canTransferCustody, isAdmin } from "../lib/roles";
 import type { CustodyEvent, DirectoryUser, EvidenceItem } from "../types";
@@ -61,6 +61,7 @@ export function CustodyPage() {
       setSuccess("Custody transfer initiated and recorded on ledger. Awaiting receiver acknowledgement.");
       setLocation("");
       setPurpose("");
+      notifyNotificationsUpdated();
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Custody transfer failed.");
@@ -73,13 +74,18 @@ export function CustodyPage() {
     setError(null);
     setSuccess(null);
     const note = (ackNotes[eventId] || "").trim();
+    if (decision === "REJECTED" && note.length < 3) {
+      setError("Please enter a rejection reason note (at least 3 characters) before rejecting.");
+      return;
+    }
     try {
       await api.post(`/custody/${eventId}/acknowledge`, {
         decision,
         acknowledgement_note:
-          note || (decision === "ACKNOWLEDGED" ? "Received and verified in custody" : "Transfer rejected"),
+          note || "Received and verified in custody",
       });
       setSuccess(`Transfer ${decision.toLowerCase()}.`);
+      notifyNotificationsUpdated();
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Acknowledgement failed.");

@@ -151,6 +151,9 @@ class CaseMember(Base):
     case_id: Mapped[str] = mapped_column(String(36), ForeignKey("cases.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     case_role: Mapped[str] = mapped_column(String(32), nullable=False, default="Investigator")
+    assignment_status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACCEPTED")  # PENDING | ACCEPTED | REJECTED
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    response_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     assigned_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
@@ -335,6 +338,9 @@ class Notification(Base):
     message: Mapped[str] = mapped_column(Text, nullable=False)
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="SYSTEM")
     link_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    dedupe_key: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    source_entity_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
@@ -348,7 +354,7 @@ class ApprovalRequest(Base):
     entity_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     requested_by_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING")  # PENDING | APPROVED | REJECTED
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING")  # PENDING | ACCEPTED | REJECTED
     reviewed_by_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     review_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

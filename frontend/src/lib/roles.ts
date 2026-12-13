@@ -80,6 +80,11 @@ export function canTransferCustody(role?: string | null): boolean {
   return r === "Police Officer" || r === "Forensic Investigator" || r === "Administrator";
 }
 
+export function canCreateApprovalRequest(role?: string | null): boolean {
+  const r = normalizeRole(role);
+  return r === "Police Officer" || r === "Forensic Investigator" || r === "Administrator";
+}
+
 export function canReviewApprovals(role?: string | null): boolean {
   return isSupervisorOrAdmin(role);
 }

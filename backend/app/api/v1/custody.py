@@ -18,7 +18,7 @@ from app.schemas.schemas import (
     CustodyEventResponse,
     CustodyTransferCreateRequest,
 )
-from app.services.audit_service import create_notification, record_access_audit, record_security_audit
+from app.services.audit_service import create_notification, record_access_audit, record_security_audit, resolve_workflow_notifications
 from app.services.blockchain import BlockchainService
 
 router = APIRouter(prefix="/custody", tags=["Chain of Custody"])
@@ -174,7 +174,10 @@ def initiate_custody_transfer(
         title=f"Incoming Custody Transfer: {ev.evidence_code}",
         message=f"{current_user.full_name} initiated transfer of {ev.title} to {payload.location.strip()}. Acknowledgement required.",
         category="CUSTODY",
-        link_path="/custody",
+        link_path="/notifications",
+        dedupe_key=f"custody:pending:{event.id}",
+        source_entity_type="custody",
+        source_entity_id=event.id,
     )
     db.commit()
     db.refresh(event)
@@ -246,13 +249,20 @@ def acknowledge_custody_transfer(
         details={"evidence_code": ev.evidence_code, "decision": payload.decision},
         blockchain_tx_id=tx.tx_id,
     )
+    resolve_workflow_notifications(db, user_id=None, source_entity_type="custody", source_entity_id=event.id)
     create_notification(
         db,
         user_id=event.sender_id,
         title=f"Custody Transfer {payload.decision}: {ev.evidence_code}",
-        message=f"{current_user.full_name} {payload.decision.lower()} transfer of {ev.title}.",
+        message=(
+            f"{current_user.full_name} {payload.decision.lower()} transfer of {ev.title}."
+            + (f" Note: {event.acknowledgement_note}" if event.acknowledgement_note else "")
+        ),
         category="CUSTODY",
         link_path="/custody",
+        dedupe_key=f"custody:decided:{event.id}:{payload.decision}",
+        source_entity_type="custody",
+        source_entity_id=event.id,
     )
     db.commit()
     db.refresh(event)

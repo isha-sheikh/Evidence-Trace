@@ -149,7 +149,10 @@ def list_security_audit_logs(
     stmt = select(SecurityAuditLog)
     if normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         auth_ev_ids = authorized_evidence_ids_stmt(current_user)
-        member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
+        member_case_ids = select(CaseMember.case_id).where(
+            CaseMember.user_id == current_user.id,
+            CaseMember.assignment_status != "REJECTED",
+        )
         auth_case_ids = select(ForensicCase.id).where(
             or_(ForensicCase.owner_id == current_user.id, ForensicCase.id.in_(member_case_ids))
         )
@@ -296,7 +299,10 @@ def download_forensic_audit_certificate(
             scoped_cases = db.execute(select(ForensicCase).order_by(ForensicCase.created_at.desc()).limit(25)).scalars().all()
             scoped_evidence = db.execute(select(EvidenceItem).order_by(EvidenceItem.created_at.desc()).limit(50)).scalars().all()
         else:
-            member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
+            member_case_ids = select(CaseMember.case_id).where(
+            CaseMember.user_id == current_user.id,
+            CaseMember.assignment_status != "REJECTED",
+        )
             scoped_cases = (
                 db.execute(
                     select(ForensicCase)

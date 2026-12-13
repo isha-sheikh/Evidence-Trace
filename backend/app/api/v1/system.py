@@ -15,6 +15,7 @@ from app.core.permissions import (
     CAN_READ_ALL_CASES,
     CAN_REVIEW_APPROVALS,
     ROLE_ADMIN,
+    ROLE_SUPERVISOR,
     normalize_role,
 )
 from app.db.models import (
@@ -33,7 +34,7 @@ from app.schemas.schemas import (
     ApprovalResponse,
     NotificationResponse,
 )
-from app.services.audit_service import create_notification, record_security_audit
+from app.services.audit_service import create_notification, record_security_audit, resolve_workflow_notifications
 from app.services.blockchain import BlockchainService
 from app.services.storage import EvidenceStorageService
 
@@ -59,11 +60,27 @@ def list_notifications(
             message=n.message,
             category=n.category,
             link_path=n.link_path,
+            source_entity_type=n.source_entity_type,
+            source_entity_id=n.source_entity_id,
             is_read=n.is_read,
             created_at=n.created_at,
         )
         for n in rows
     ]
+
+
+@router.get("/notifications/unread-count")
+def get_unread_notification_count(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    unread = db.execute(
+        select(func.count(Notification.id)).where(
+            Notification.user_id == current_user.id,
+            Notification.is_read.is_(False),
+        )
+    ).scalar_one()
+    return {"unread_count": int(unread)}
 
 
 @router.post("/notifications/{notification_id}/read")
@@ -100,15 +117,26 @@ def mark_all_notifications_read(
 def _approval_to_response(db: Session, a: ApprovalRequest) -> ApprovalResponse:
     req_u = db.execute(select(User).where(User.id == a.requested_by_id)).scalar_one_or_none()
     rev_u = db.execute(select(User).where(User.id == a.reviewed_by_id)).scalar_one_or_none() if a.reviewed_by_id else None
+    entity_label: str | None = None
+    if a.entity_type == "case":
+        c = db.execute(select(ForensicCase).where(ForensicCase.id == a.entity_id)).scalar_one_or_none()
+        if c:
+            entity_label = f"{c.case_number} — {c.title}"
+    elif a.entity_type == "evidence":
+        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == a.entity_id)).scalar_one_or_none()
+        if ev:
+            entity_label = f"{ev.evidence_code} — {ev.title}"
+    canonical_status = "ACCEPTED" if a.status == "APPROVED" else a.status
     return ApprovalResponse(
         id=a.id,
         request_type=a.request_type,
         entity_type=a.entity_type,
         entity_id=a.entity_id,
+        entity_label=entity_label,
         requested_by_id=a.requested_by_id,
         requested_by_name=req_u.full_name if req_u else None,
         reason=a.reason,
-        status=a.status,
+        status=canonical_status,
         reviewed_by_id=a.reviewed_by_id,
         reviewed_by_name=rev_u.full_name if rev_u else None,
         review_note=a.review_note,
@@ -141,6 +169,20 @@ def create_approval_request(
     else:
         _ = get_authorized_evidence(db, payload.entity_id, current_user, require_modify=True)
 
+    duplicate_pending = db.execute(
+        select(ApprovalRequest).where(
+            ApprovalRequest.request_type == payload.request_type,
+            ApprovalRequest.entity_type == payload.entity_type,
+            ApprovalRequest.entity_id == payload.entity_id,
+            ApprovalRequest.status == "PENDING",
+        )
+    ).scalar_one_or_none()
+    if duplicate_pending is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A pending approval request for this item and action already exists.",
+        )
+
     req = ApprovalRequest(
         request_type=payload.request_type,
         entity_type=payload.entity_type,
@@ -152,18 +194,22 @@ def create_approval_request(
     db.add(req)
     db.flush()
 
-    admins = db.execute(
-        select(User).where(User.role == ROLE_ADMIN, User.is_active.is_(True), User.is_deleted.is_(False))
+    reviewer_roles = (ROLE_ADMIN,) if payload.request_type in ("LEGAL_HOLD_RELEASE", "EVIDENCE_DISPOSITION") else (ROLE_ADMIN, ROLE_SUPERVISOR)
+    reviewers = db.execute(
+        select(User).where(User.role.in_(reviewer_roles), User.is_active.is_(True), User.is_verified.is_(True), User.is_deleted.is_(False))
     ).scalars().all()
-    for adm in admins:
-        if adm.id != current_user.id:
+    for rev in reviewers:
+        if rev.id != current_user.id:
             create_notification(
                 db,
-                user_id=adm.id,
+                user_id=rev.id,
                 title=f"Approval Requested: {payload.request_type}",
                 message=f"{current_user.full_name} requested {payload.request_type} ({payload.entity_type} {payload.entity_id[:8]}).",
                 category="APPROVAL",
                 link_path="/notifications",
+                dedupe_key=f"approval:pending:{req.id}",
+                source_entity_type="approval",
+                source_entity_id=req.id,
             )
     record_security_audit(
         db,
@@ -173,7 +219,7 @@ def create_approval_request(
         entity_type=payload.entity_type,
         entity_id=payload.entity_id,
         request=request,
-        details={"request_type": payload.request_type},
+        details={"request_type": payload.request_type, "approval_id": req.id},
     )
     db.commit()
     db.refresh(req)
@@ -193,20 +239,26 @@ def decide_approval_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Approval request not found.")
     if req.status != "PENDING":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Approval request is already finalized.")
+    if req.requested_by_id == reviewer.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Requesters cannot approve or reject their own approval requests.",
+        )
     if req.request_type in ("LEGAL_HOLD_RELEASE", "EVIDENCE_DISPOSITION") and normalize_role(reviewer.role) != ROLE_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only an Administrator may approve legal hold releases or evidence disposition.",
         )
 
+    canonical_decision = "ACCEPTED" if payload.decision in ("ACCEPTED", "APPROVED") else "REJECTED"
     now = datetime.now(timezone.utc)
-    req.status = payload.decision
+    req.status = canonical_decision
     req.reviewed_by_id = reviewer.id
     req.review_note = payload.review_note.strip()
     req.reviewed_at = now
 
     closure_tx_id: str | None = None
-    if payload.decision == "APPROVED":
+    if canonical_decision == "ACCEPTED":
         if req.entity_type == "evidence":
             ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == req.entity_id)).scalar_one_or_none()
             if ev is not None:
@@ -266,13 +318,17 @@ def decide_approval_request(
                     )
                 )
 
+    resolve_workflow_notifications(db, user_id=None, source_entity_type="approval", source_entity_id=req.id)
     create_notification(
         db,
         user_id=req.requested_by_id,
-        title=f"Approval {payload.decision}: {req.request_type}",
-        message=f"{reviewer.full_name} {payload.decision.lower()} your request. {req.review_note}".strip(),
+        title=f"Approval {canonical_decision}: {req.request_type}",
+        message=f"{reviewer.full_name} {canonical_decision.lower()} your request. {req.review_note}".strip(),
         category="APPROVAL",
         link_path="/notifications",
+        dedupe_key=f"approval:decided:{req.id}:{canonical_decision}",
+        source_entity_type="approval",
+        source_entity_id=req.id,
     )
     record_security_audit(
         db,
@@ -282,7 +338,7 @@ def decide_approval_request(
         entity_type=req.entity_type,
         entity_id=req.entity_id,
         request=request,
-        details={"request_type": req.request_type, "decision": payload.decision},
+        details={"approval_id": req.id, "request_type": req.request_type, "decision": canonical_decision},
         blockchain_tx_id=closure_tx_id,
     )
     db.commit()

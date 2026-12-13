@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { api, NOTIFICATIONS_UPDATED_EVENT } from "../../lib/api";
 import { normalizeRole } from "../../lib/roles";
 import { Badge } from "../ui/Primitives";
 
@@ -59,6 +60,27 @@ export function AppShell({
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadUnreadCount = useCallback(() => {
+    if (!user) return;
+    api
+      .get<{ unread_count: number }>("/notifications/unread-count")
+      .then((res) => setUnreadCount(res.unread_count || 0))
+      .catch(() => {
+        // non-blocking
+      });
+  }, [user]);
+
+  useEffect(() => {
+    loadUnreadCount();
+  }, [loadUnreadCount, location.pathname]);
+
+  useEffect(() => {
+    const handler = () => loadUnreadCount();
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
+  }, [loadUnreadCount]);
 
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.roles || (user && item.roles.includes(normalizeRole(user.role)))
@@ -117,7 +139,12 @@ export function AppShell({
                 }`}
               >
                 <Icon className={`h-4 w-4 ${active ? "text-cyan-300" : "text-slate-500"}`} />
-                <span>{item.label}</span>
+                <span className="flex-1">{item.label}</span>
+                {item.to === "/notifications" && unreadCount > 0 && (
+                  <span className="rounded-full bg-cyan-500/25 border border-cyan-400/50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200">
+                    {unreadCount}
+                  </span>
+                )}
               </Link>
             );
           })}

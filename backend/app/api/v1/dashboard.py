@@ -41,7 +41,10 @@ def get_dashboard_summary(
         case_filter = select(ForensicCase.id)
         ev_filter = select(EvidenceItem.id)
     else:
-        member_case_ids = select(CaseMember.case_id).where(CaseMember.user_id == current_user.id)
+        member_case_ids = select(CaseMember.case_id).where(
+            CaseMember.user_id == current_user.id,
+            CaseMember.assignment_status != "REJECTED",
+        )
         case_filter = select(ForensicCase.id).where(
             or_(ForensicCase.owner_id == current_user.id, ForensicCase.id.in_(member_case_ids))
         )

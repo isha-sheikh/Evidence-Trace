@@ -120,7 +120,11 @@ def get_authorized_case(
         if role == ROLE_SUPERVISOR:
             return case
         is_member = db.execute(
-            select(CaseMember).where(CaseMember.case_id == case.id, CaseMember.user_id == user.id)
+            select(CaseMember).where(
+                CaseMember.case_id == case.id,
+                CaseMember.user_id == user.id,
+                CaseMember.assignment_status != "REJECTED",
+            )
         ).scalar_one_or_none()
         if case.owner_id != user.id and is_member is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have write access to this case.")
@@ -130,7 +134,11 @@ def get_authorized_case(
         return case
 
     is_member = db.execute(
-        select(CaseMember).where(CaseMember.case_id == case.id, CaseMember.user_id == user.id)
+        select(CaseMember).where(
+            CaseMember.case_id == case.id,
+            CaseMember.user_id == user.id,
+            CaseMember.assignment_status != "REJECTED",
+        )
     ).scalar_one_or_none()
     if case.owner_id != user.id and is_member is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to this case.")
@@ -174,7 +182,11 @@ def get_authorized_evidence(
         return ev
 
     is_member = db.execute(
-        select(CaseMember).where(CaseMember.case_id == ev.case_id, CaseMember.user_id == user.id)
+        select(CaseMember).where(
+            CaseMember.case_id == ev.case_id,
+            CaseMember.user_id == user.id,
+            CaseMember.assignment_status != "REJECTED",
+        )
     ).scalar_one_or_none()
     if is_member is not None:
         return ev
@@ -194,7 +206,10 @@ def authorized_evidence_ids_stmt(user: User):
         return select(EvidenceItem.id)
     owned_or_member_cases = (
         select(ForensicCase.id)
-        .outerjoin(CaseMember, CaseMember.case_id == ForensicCase.id)
+        .outerjoin(
+            CaseMember,
+            (CaseMember.case_id == ForensicCase.id) & (CaseMember.assignment_status != "REJECTED"),
+        )
         .where(or_(ForensicCase.owner_id == user.id, CaseMember.user_id == user.id))
     )
     transfer_evidence_ids = select(CustodyEvent.evidence_id).where(CustodyEvent.receiver_id == user.id)

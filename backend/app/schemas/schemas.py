@@ -361,6 +361,8 @@ class NotificationResponse(BaseModel):
     message: str
     category: str
     link_path: str | None
+    source_entity_type: str | None = None
+    source_entity_id: str | None = None
     is_read: bool
     created_at: datetime
 
@@ -373,7 +375,7 @@ class ApprovalCreateRequest(StrictModel):
 
 
 class ApprovalDecisionRequest(StrictModel):
-    decision: Literal["APPROVED", "REJECTED"]
+    decision: Literal["ACCEPTED", "APPROVED", "REJECTED"]
     review_note: str = Field(default="", max_length=2000)
 
 
@@ -382,6 +384,7 @@ class ApprovalResponse(BaseModel):
     request_type: str
     entity_type: str
     entity_id: str
+    entity_label: str | None = None
     requested_by_id: str
     requested_by_name: str | None = None
     reason: str
@@ -391,6 +394,26 @@ class ApprovalResponse(BaseModel):
     review_note: str
     reviewed_at: datetime | None = None
     created_at: datetime
+
+
+class CaseAssignmentDecisionRequest(StrictModel):
+    decision: Literal["ACCEPTED", "REJECTED"]
+    note: str = Field(default="", max_length=1000)
+
+
+class CaseAssignmentResponse(BaseModel):
+    case_id: str
+    case_number: str
+    case_title: str
+    case_priority: str
+    case_status: str
+    case_role: str
+    assignment_status: str
+    assigned_by_id: str | None = None
+    assigned_by_name: str | None = None
+    assigned_at: datetime
+    responded_at: datetime | None = None
+    response_note: str = ""
 
 
 class AdminUserCreateRequest(StrictModel):

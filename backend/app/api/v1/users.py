@@ -5,13 +5,22 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.permissions import PERMISSION_MATRIX, SYSTEM_ROLES, normalize_role
 from app.core.security import hash_password
-from app.db.models import RefreshToken, User
+from app.db.models import (
+    AccessAuditLog,
+    ApprovalRequest,
+    CustodyEvent,
+    EvidenceItem,
+    RefreshToken,
+    SecurityAuditLog,
+    User,
+    VerificationLog,
+)
 from app.db.session import get_db
 from app.schemas.schemas import AdminUserCreateRequest, AdminUserUpdateRequest, UserResponse
 from app.services.audit_service import record_security_audit
@@ -68,6 +77,79 @@ def list_active_directory(
         }
         for u in users
     ]
+
+
+@router.get("/admin/overview")
+def get_admin_governance_overview(
+    _admin: User = Depends(require_roles("Administrator")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Administrator-only governance metrics across users, roles, pending queues, alerts, and audit activity."""
+    all_users = db.execute(select(User).where(User.is_deleted.is_(False))).scalars().all()
+    role_counts: dict[str, int] = {r: 0 for r in SYSTEM_ROLES}
+    active_users = 0
+    verified_users = 0
+    for u in all_users:
+        r = normalize_role(u.role)
+        role_counts[r] = role_counts.get(r, 0) + 1
+        if u.is_active:
+            active_users += 1
+        if u.is_verified:
+            verified_users += 1
+
+    pending_approvals_count = db.execute(
+        select(func.count(ApprovalRequest.id)).where(ApprovalRequest.status == "PENDING")
+    ).scalar_one()
+    pending_custody_rows = (
+        db.execute(select(CustodyEvent).where(CustodyEvent.status == "PENDING").order_by(CustodyEvent.created_at.desc()).limit(25))
+        .scalars()
+        .all()
+    )
+    pending_custody_count = db.execute(
+        select(func.count(CustodyEvent.id)).where(CustodyEvent.status == "PENDING")
+    ).scalar_one()
+
+    pending_custody_list = []
+    for c in pending_custody_rows:
+        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == c.evidence_id)).scalar_one_or_none()
+        sender = db.execute(select(User).where(User.id == c.sender_id)).scalar_one_or_none()
+        receiver = db.execute(select(User).where(User.id == c.receiver_id)).scalar_one_or_none()
+        pending_custody_list.append(
+            {
+                "id": c.id,
+                "evidence_id": c.evidence_id,
+                "evidence_code": ev.evidence_code if ev else c.evidence_id,
+                "evidence_title": ev.title if ev else "",
+                "sender_name": sender.full_name if sender else c.sender_id,
+                "receiver_name": receiver.full_name if receiver else c.receiver_id,
+                "location": c.location,
+                "created_at": c.created_at,
+            }
+        )
+
+    security_alerts_count = db.execute(
+        select(func.count(SecurityAuditLog.id)).where(SecurityAuditLog.outcome.in_(["FAILURE", "DENIED"]))
+    ).scalar_one()
+    integrity_mismatch_count = db.execute(
+        select(func.count(VerificationLog.id)).where(VerificationLog.result == "MISMATCH_MODIFIED")
+    ).scalar_one()
+    access_audit_count = db.execute(select(func.count(AccessAuditLog.id))).scalar_one()
+    security_audit_count = db.execute(select(func.count(SecurityAuditLog.id))).scalar_one()
+
+    return {
+        "total_users": len(all_users),
+        "active_users": active_users,
+        "inactive_users": len(all_users) - active_users,
+        "verified_users": verified_users,
+        "users_by_role": role_counts,
+        "pending_approvals_count": int(pending_approvals_count),
+        "pending_custody_count": int(pending_custody_count),
+        "pending_custody": pending_custody_list,
+        "security_alerts_count": int(security_alerts_count),
+        "integrity_mismatch_count": int(integrity_mismatch_count),
+        "access_audit_count": int(access_audit_count),
+        "security_audit_count": int(security_audit_count),
+    }
 
 
 @router.get("", response_model=list[UserResponse])
