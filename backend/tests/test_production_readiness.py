@@ -68,6 +68,15 @@ def test_production_config_rejects_unsafe_cookie_and_endpoint_schemes():
             AES_256_MASTER_KEY_B64=base64.b64encode(os.urandom(32)).decode("ascii"),
         )
 
+    # Ephemeral local storage is rejected in production; persistent postgres storage works without MinIO keys
+    with pytest.raises(ValueError, match="STORAGE_BACKEND"):
+        Settings(**_valid_prod_kwargs(STORAGE_BACKEND="local"))
+
+    pg_storage_cfg = Settings(
+        **_valid_prod_kwargs(STORAGE_BACKEND="postgres", MINIO_ACCESS_KEY="", MINIO_SECRET_KEY="")
+    )
+    assert pg_storage_cfg.STORAGE_BACKEND == "postgres"
+
 
 def test_refresh_cookie_uses_configured_samesite_and_secure_in_production():
     from types import SimpleNamespace
@@ -157,12 +166,38 @@ def test_postgres_migration_order_and_rls_policy_fix():
         "005_phase3_workflow_and_rbac.sql",
         "006_phase4_theme_preference.sql",
         "007_canonical_senior_investigator_role.sql",
+        "008_encrypted_objects_table.sql",
     ]
     assert apply_migrations("", dry_run=True) == names
 
     sql_005 = (Path(__file__).resolve().parents[1] / "sql" / "005_phase3_workflow_and_rbac.sql").read_text(encoding="utf-8")
     assert "DROP POLICY IF EXISTS cases_select_policy ON cases;" in sql_005
     assert "CREATE POLICY cases_select_policy ON cases" in sql_005
+
+
+def test_postgres_persistent_encrypted_blob_storage_roundtrip(client):
+    prod_settings = Settings(
+        **_valid_prod_kwargs(STORAGE_BACKEND="postgres", MINIO_ACCESS_KEY="", MINIO_SECRET_KEY="")
+    )
+    with (
+        patch("app.services.storage.get_settings", return_value=prod_settings),
+        patch("app.core.security.get_settings", return_value=prod_settings),
+    ):
+        svc = EvidenceStorageService()
+        health = svc.check_health()
+        assert health == {"backend": "postgres", "healthy": True, "endpoint": "postgresql:encrypted_objects"}
+
+        raw = b"%PDF-1.7\nforensic evidence stored in encrypted_objects"
+        bucket, key, iv_b64 = svc.store_encrypted("case-pg-1", "EVD-PG-1", "artifact.pdf", raw)
+        assert bucket == "evidencetrace-vault"
+        assert svc.retrieve_decrypted(bucket, key, iv_b64, "case-pg-1", "EVD-PG-1") == raw
+
+        # Rollback deletion removes uncommitted blob cleanly
+        svc.delete_object(bucket, key)
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException) as exc_info:
+            svc.retrieve_decrypted(bucket, key, iv_b64, "case-pg-1", "EVD-PG-1")
+        assert exc_info.value.status_code == 404
 
 
 def test_resend_https_email_delivery_and_config_validation():

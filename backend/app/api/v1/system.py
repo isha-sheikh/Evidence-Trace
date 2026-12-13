@@ -27,7 +27,8 @@ from app.db.models import (
     Notification,
     User,
 )
-from app.db.session import engine, get_db
+from app.db import session as db_session
+from app.db.session import get_db
 from app.schemas.schemas import (
     ApprovalCreateRequest,
     ApprovalDecisionRequest,
@@ -370,7 +371,7 @@ def get_system_health(
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "environment": settings.APP_ENV,
         "database": {
-            "dialect": engine.dialect.name,
+            "dialect": db_session.engine.dialect.name,
             "connected": db_ok,
             "active_users": user_count,
         },
@@ -392,7 +393,11 @@ def get_system_health(
         },
         "email": {
             "mode": settings.EMAIL_MODE,
-            "smtp_host": settings.SMTP_HOST if settings.EMAIL_MODE == "smtp" else "local_outbox",
+            "smtp_host": (
+                settings.SMTP_HOST
+                if settings.EMAIL_MODE == "smtp"
+                else ("resend_https" if settings.EMAIL_MODE == "resend" else "local_outbox")
+            ),
         },
     }
 
@@ -406,7 +411,9 @@ def get_admin_system_config(
     return {
         "app_env": settings.APP_ENV,
         "storage_backend": settings.STORAGE_BACKEND,
-        "minio_endpoint": settings.MINIO_ENDPOINT,
+        "minio_endpoint": (
+            "postgresql:encrypted_objects" if settings.STORAGE_BACKEND == "postgres" else settings.MINIO_ENDPOINT
+        ),
         "minio_bucket": settings.MINIO_BUCKET_NAME,
         "minio_secure": settings.MINIO_SECURE,
         "max_upload_size_bytes": settings.MAX_UPLOAD_SIZE_BYTES,

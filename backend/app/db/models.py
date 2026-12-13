@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -363,3 +364,16 @@ class ApprovalRequest(Base):
 
     requested_by: Mapped[User] = relationship("User", foreign_keys=[requested_by_id])
     reviewed_by: Mapped[User | None] = relationship("User", foreign_keys=[reviewed_by_id])
+
+
+class EncryptedObject(Base):
+    """Persistent AES-256-GCM encrypted evidence blob storage in PostgreSQL (used when STORAGE_BACKEND='postgres')."""
+
+    __tablename__ = "encrypted_objects"
+
+    object_key: Mapped[str] = mapped_column(String(512), primary_key=True)
+    bucket: Mapped[str] = mapped_column(String(128), nullable=False)
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ciphertext_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

@@ -85,7 +85,7 @@ class Settings(BaseSettings):
         )
     )
 
-    STORAGE_BACKEND: Literal["minio", "local"] = "local"
+    STORAGE_BACKEND: Literal["postgres", "minio", "local"] = "local"
     MINIO_ENDPOINT: str = "localhost:9000"
     MINIO_ACCESS_KEY: str = ""
     MINIO_SECRET_KEY: str = ""
@@ -176,10 +176,12 @@ class Settings(BaseSettings):
                 raise ValueError("Production requires a real AES_256_MASTER_KEY_B64.")
             if self.DATABASE_URL.startswith("sqlite"):
                 raise ValueError("Production requires PostgreSQL DATABASE_URL.")
-            if self.STORAGE_BACKEND != "minio":
-                raise ValueError("Production requires STORAGE_BACKEND=minio.")
-            if not self.MINIO_ACCESS_KEY or not self.MINIO_SECRET_KEY:
-                raise ValueError("Production requires MINIO_ACCESS_KEY and MINIO_SECRET_KEY.")
+            if self.STORAGE_BACKEND not in {"postgres", "minio"}:
+                raise ValueError(
+                    "Production requires persistent STORAGE_BACKEND ('postgres' or 'minio'). Ephemeral 'local' storage is forbidden."
+                )
+            if self.STORAGE_BACKEND == "minio" and (not self.MINIO_ACCESS_KEY or not self.MINIO_SECRET_KEY):
+                raise ValueError("STORAGE_BACKEND=minio requires MINIO_ACCESS_KEY and MINIO_SECRET_KEY.")
             if "*" in self.cors_origins:
                 raise ValueError("Wildcard CORS origins are forbidden in production.")
             if self.EMAIL_MODE == "smtp" and (not self.SMTP_HOST or self.SMTP_HOST == "localhost"):

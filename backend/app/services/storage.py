@@ -13,9 +13,13 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile, status
 from minio import Minio
 from minio.error import S3Error
+from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 from app.core.security import compute_sha256_bytes, decrypt_aes256_gcm, encrypt_aes256_gcm
+from app.db import session as db_session
+from app.db.models import EncryptedObject
 
 # Allowed forensic evidence extensions & MIME prefixes (reject dangerous executables/scripts)
 ALLOWED_EXTENSIONS = {
@@ -234,7 +238,26 @@ class EvidenceStorageService:
         ciphertext, iv_b64 = encrypt_aes256_gcm(raw_bytes, aad=aad)
         bucket = self.settings.MINIO_BUCKET_NAME
 
-        if self.settings.STORAGE_BACKEND == "minio":
+        if self.settings.STORAGE_BACKEND == "postgres":
+            try:
+                ct_sha = compute_sha256_bytes(ciphertext)
+                with db_session.SessionLocal() as db:
+                    db.add(
+                        EncryptedObject(
+                            object_key=object_key,
+                            bucket=bucket,
+                            ciphertext=ciphertext,
+                            byte_size=len(ciphertext),
+                            ciphertext_sha256=ct_sha,
+                        )
+                    )
+                    db.commit()
+            except SQLAlchemyError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Persistent evidence database storage unavailable.",
+                ) from exc
+        elif self.settings.STORAGE_BACKEND == "minio":
             try:
                 client = self._get_minio()
                 client.put_object(
@@ -267,7 +290,21 @@ class EvidenceStorageService:
 
     def retrieve_decrypted(self, bucket: str, object_key: str, iv_b64: str, case_id: str, evidence_code: str) -> bytes:
         aad = f"{case_id}:{evidence_code}".encode("utf-8")
-        if self.settings.STORAGE_BACKEND == "minio":
+        if self.settings.STORAGE_BACKEND == "postgres":
+            with db_session.SessionLocal() as db:
+                row = db.execute(
+                    select(EncryptedObject).where(
+                        EncryptedObject.object_key == object_key,
+                        EncryptedObject.bucket == bucket,
+                    )
+                ).scalar_one_or_none()
+            if row is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Encrypted evidence object not found in database storage.",
+                )
+            ciphertext = bytes(row.ciphertext)
+        elif self.settings.STORAGE_BACKEND == "minio":
             try:
                 client = self._get_minio()
                 resp = client.get_object(bucket, object_key)
@@ -293,7 +330,15 @@ class EvidenceStorageService:
     def delete_object(self, bucket: str, object_key: str) -> None:
         """Best-effort rollback cleanup if DB registration fails after encrypted upload."""
         try:
-            if self.settings.STORAGE_BACKEND == "minio":
+            if self.settings.STORAGE_BACKEND == "postgres":
+                with db_session.SessionLocal() as db:
+                    row = db.execute(
+                        select(EncryptedObject).where(EncryptedObject.object_key == object_key)
+                    ).scalar_one_or_none()
+                    if row is not None:
+                        db.delete(row)
+                        db.commit()
+            elif self.settings.STORAGE_BACKEND == "minio":
                 client = self._get_minio()
                 client.remove_object(bucket, object_key)
             else:
@@ -305,6 +350,13 @@ class EvidenceStorageService:
             pass
 
     def check_health(self) -> dict[str, str | bool]:
+        if self.settings.STORAGE_BACKEND == "postgres":
+            try:
+                with db_session.SessionLocal() as db:
+                    db.execute(text("SELECT 1 FROM encrypted_objects LIMIT 1"))
+                return {"backend": "postgres", "healthy": True, "endpoint": "postgresql:encrypted_objects"}
+            except Exception as exc:
+                return {"backend": "postgres", "healthy": False, "endpoint": "postgresql:encrypted_objects", "error": type(exc).__name__}
         if self.settings.STORAGE_BACKEND == "minio":
             try:
                 client = self._get_minio()

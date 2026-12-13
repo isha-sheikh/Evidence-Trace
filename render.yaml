@@ -1,8 +1,9 @@
 # Render Blueprint for EvidenceTrace Free Tier Backend Deployment
-# Deploy backend Docker service on Render Free (750 hrs/mo, 512 MB RAM, no credit card).
-# Pair with Neon Free PostgreSQL (1 GB permanent) + Backblaze B2 Free (10 GB private S3 storage)
-# + Resend Free HTTPS Email API (since Render Free blocks outbound SMTP ports 25/465/587)
-# + existing Vercel Free Frontend (https://evidencetrace.vercel.app).
+# Simplest safe first deployment:
+#   Vercel Free (Frontend) -> Render Free Docker Web Service (FastAPI)
+#   -> Neon Free PostgreSQL (Metadata + encrypted_objects AES-256-GCM persistent vault)
+#   -> Resend Free HTTPS Email API (port 443; avoids Render Free blocked SMTP ports)
+# No MinIO or Backblaze B2 setup required for initial launch; switch STORAGE_BACKEND=minio later when scaling.
 
 services:
   - type: web
@@ -30,9 +31,7 @@ services:
       - key: COOKIE_SAMESITE
         value: none
       - key: STORAGE_BACKEND
-        value: minio
-      - key: MINIO_SECURE
-        value: "true"
+        value: postgres
       - key: MINIO_BUCKET_NAME
         value: evidencetrace-vault
       - key: MAX_UPLOAD_SIZE_BYTES
@@ -49,15 +48,9 @@ services:
         sync: false
       - key: FABRIC_LEDGER_SIGNING_KEY
         sync: false
-      - key: MINIO_ENDPOINT
-        sync: false
-      - key: MINIO_REGION
-        sync: false
-      - key: MINIO_ACCESS_KEY
-        sync: false
-      - key: MINIO_SECRET_KEY
-        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: ADMIN_BOOTSTRAP_TOKEN
         sync: false
