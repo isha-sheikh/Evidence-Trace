@@ -9,7 +9,7 @@ from fastapi import Request, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.permissions import ROLE_ADMIN, normalize_role
+from app.core.permissions import ROLE_ADMIN, SYSTEM_ROLES, normalize_role
 from app.db.models import RefreshToken, User
 from app.services.audit_service import record_security_audit
 
@@ -21,6 +21,32 @@ class AdminBootstrapError(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
+
+def get_user_role_summary(db: Session) -> dict:
+    """Return read-only account counts by canonical role, verification/active state, and duplicate checks."""
+    users = db.execute(select(User).where(User.is_deleted.is_(False)).order_by(User.created_at.asc())).scalars().all()
+    by_role = {r: 0 for r in SYSTEM_ROLES}
+    seen_emails: dict[str, int] = {}
+    verified_count = 0
+    active_count = 0
+    for u in users:
+        role = normalize_role(u.role)
+        by_role[role] = by_role.get(role, 0) + 1
+        if u.is_verified:
+            verified_count += 1
+        if u.is_active:
+            active_count += 1
+        norm = u.email.strip().lower()
+        seen_emails[norm] = seen_emails.get(norm, 0) + 1
+    duplicate_emails = [e for e, cnt in seen_emails.items() if cnt > 1]
+    return {
+        "total_accounts": len(users),
+        "active_accounts": active_count,
+        "verified_accounts": verified_count,
+        "by_role": by_role,
+        "duplicate_emails_count": len(duplicate_emails),
+    }
 
 
 def get_bootstrap_status(db: Session) -> tuple[int, list[User]]:

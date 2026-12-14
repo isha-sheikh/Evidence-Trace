@@ -133,7 +133,7 @@ def _to_user_response(user: User) -> UserResponse:
 @router.post("/register", status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_auth_register)])
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     normalized_email = payload.email.strip().lower()
-    existing = db.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
+    existing = db.execute(select(User).where(func.lower(User.email) == normalized_email)).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
 
@@ -239,7 +239,9 @@ def verify_email(payload: EmailVerificationRequest, db: Session = Depends(get_db
 def resend_verification(payload: ResendVerificationRequest, db: Session = Depends(get_db)) -> dict:
     settings = get_settings()
     normalized_email = payload.email.strip().lower()
-    user = db.execute(select(User).where(User.email == normalized_email, User.is_deleted.is_(False))).scalar_one_or_none()
+    user = db.execute(
+        select(User).where(func.lower(User.email) == normalized_email, User.is_deleted.is_(False))
+    ).scalar_one_or_none()
     delivery_mode = settings.EMAIL_MODE
     if user and not user.is_verified:
         now = datetime.now(timezone.utc)
@@ -364,7 +366,7 @@ def get_dev_outbox(
 @router.post("/login", response_model=AuthResponse, dependencies=[Depends(limit_auth)])
 def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> AuthResponse:
     normalized_email = payload.email.strip().lower()
-    user = db.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
+    user = db.execute(select(User).where(func.lower(User.email) == normalized_email)).scalar_one_or_none()
 
     if user is None or user.is_deleted:
         record_security_audit(
@@ -605,7 +607,7 @@ def logout(
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> dict:
     normalized_email = payload.email.strip().lower()
     user = db.execute(
-        select(User).where(User.email == normalized_email, User.is_deleted.is_(False), User.is_active.is_(True))
+        select(User).where(func.lower(User.email) == normalized_email, User.is_deleted.is_(False), User.is_active.is_(True))
     ).scalar_one_or_none()
     if user is not None:
         settings = get_settings()

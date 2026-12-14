@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 
 from app.core.config import get_settings
-from app.core.logging import logger
+from app.core.logging import logger, redact_sensitive
 
 
 @dataclass(frozen=True)
@@ -122,6 +122,7 @@ class EmailService:
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
+                        "User-Agent": "EvidenceTrace/1.0",
                     },
                     json={
                         "from": sender,
@@ -131,8 +132,34 @@ class EmailService:
                     },
                 )
             if resp.status_code >= 400:
-                logger.error("Resend API error status=%s", resp.status_code)
-                raise EmailDeliveryError(f"Email delivery API rejected request (HTTP {resp.status_code}).")
+                provider_msg = ""
+                err_name = ""
+                try:
+                    err_body = resp.json()
+                    if isinstance(err_body, dict):
+                        provider_msg = redact_sensitive(str(err_body.get("message") or "")).strip()[:240]
+                        err_name = redact_sensitive(str(err_body.get("name") or "")).strip()[:64]
+                except ValueError:
+                    provider_msg = ""
+                logger.error(
+                    "Resend API error status=%s name=%s msg=%s",
+                    resp.status_code,
+                    err_name or "unknown",
+                    provider_msg or "no_message",
+                )
+                if resp.status_code == 403:
+                    hint = (
+                        "Verify your sender domain in Resend and set RESEND_FROM_EMAIL to that domain "
+                        "(Resend's onboarding@resend.dev test sender only delivers to your own Resend account email)."
+                    )
+                    detail = f"Email delivery API rejected request (HTTP 403): {provider_msg}. {hint}" if provider_msg else f"Email delivery API rejected request (HTTP 403). {hint}"
+                    raise EmailDeliveryError(detail)
+                detail = (
+                    f"Email delivery API rejected request (HTTP {resp.status_code}): {provider_msg}"
+                    if provider_msg
+                    else f"Email delivery API rejected request (HTTP {resp.status_code})."
+                )
+                raise EmailDeliveryError(detail)
             logger.info("Email delivered via Resend HTTPS API")
             return EmailDeliveryResult(delivered=True, mode="resend")
         except EmailDeliveryError:

@@ -188,7 +188,7 @@ def admin_create_user(
     db: Session = Depends(get_db),
 ) -> UserResponse:
     normalized_email = payload.email.strip().lower()
-    existing = db.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
+    existing = db.execute(select(User).where(func.lower(User.email) == normalized_email)).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
     try:

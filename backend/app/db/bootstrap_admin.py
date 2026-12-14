@@ -7,22 +7,36 @@ import os
 import sys
 
 from app.db import session as db_session
-from app.services.admin_bootstrap import AdminBootstrapError, get_bootstrap_status, promote_first_administrator
+from app.services.admin_bootstrap import (
+    AdminBootstrapError,
+    get_bootstrap_status,
+    get_user_role_summary,
+    promote_first_administrator,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="EvidenceTrace one-time Administrator bootstrap CLI (operates only when 0 Administrators exist)."
+        description="EvidenceTrace one-time Administrator bootstrap & read-only user audit CLI."
     )
+    parser.add_argument("--audit", action="store_true", help="Print read-only user counts and role breakdown.")
     parser.add_argument("--list", action="store_true", help="List active verified accounts eligible for promotion.")
     parser.add_argument("--email", type=str, help="Verified email address of the existing account to promote.")
     args = parser.parse_args(argv)
 
-    if not args.list and not args.email:
+    if not args.audit and not args.list and not args.email:
         parser.print_help()
         return 1
 
     with db_session.SessionLocal() as db:
+        if args.audit:
+            summary = get_user_role_summary(db)
+            print(f"Total non-deleted accounts: {summary['total_accounts']}")
+            print(f"Active accounts: {summary['active_accounts']} | Verified accounts: {summary['verified_accounts']}")
+            print("Accounts by role:", summary["by_role"])
+            print(f"Case-insensitive duplicate emails: {summary['duplicate_emails_count']}")
+            if not args.list and not args.email:
+                return 0
         admin_count, candidates = get_bootstrap_status(db)
         if args.list:
             print(f"Active Administrators: {admin_count}")

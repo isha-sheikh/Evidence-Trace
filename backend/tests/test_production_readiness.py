@@ -748,3 +748,90 @@ def test_postgres_enum_columns_and_dashboard_audit_end_to_end(client):
     assert client.get("/api/v1/blockchain/transactions", headers=inv_h).status_code == 200
     assert client.get("/api/v1/notifications/unread-count", headers=inv_h).status_code == 200
     assert client.get("/api/v1/users/admin/overview", headers=adm_h).status_code == 200
+
+
+def test_resend_403_clear_error_case_insensitive_email_and_admin_restoration(client):
+    from unittest.mock import patch
+    from app.services.admin_bootstrap import get_user_role_summary, promote_first_administrator
+    from app.db import session as db_session
+    from app.db.models import User
+    from tests.conftest import create_verified_user, login_token
+
+    # 1. Verified user login succeeds without calling EmailService.send_email
+    create_verified_user(email="existing.admin@example.org", full_name="Orig Admin", role="Administrator")
+    create_verified_user(email="existing.inv@example.org", full_name="Orig Investigator", role="Forensic Investigator")
+
+    with patch("app.services.email_service.EmailService.send_email") as mock_send:
+        adm_tok = login_token(client, "EXISTING.ADMIN@EXAMPLE.ORG")
+        inv_tok = login_token(client, "Existing.Inv@Example.Org")
+        assert adm_tok and inv_tok
+        mock_send.assert_not_called()
+
+    # 2. Case-insensitive duplicate registration is rejected (409)
+    dup_res = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "Existing.Inv@Example.Org",
+            "full_name": "Duplicate Check",
+            "organization": "Forensics Unit",
+            "password": "ForensicPass!2026",
+        },
+    )
+    assert dup_res.status_code == 409
+
+    # 3. Resend HTTP 403 error surfaces clear actionable message without leaking API key
+    prod_resend = Settings(
+        **_valid_prod_kwargs(
+            EMAIL_MODE="resend",
+            RESEND_API_KEY="re_secret_test_key_should_never_leak",
+            RESEND_FROM_EMAIL="EvidenceTrace <onboarding@resend.dev>",
+        )
+    )
+    with (
+        patch("app.services.email_service.get_settings", return_value=prod_resend),
+        patch("app.services.email_service.httpx.Client") as mock_http_cls,
+    ):
+        http = MagicMock()
+        http.__enter__.return_value = http
+        bad_resp = MagicMock()
+        bad_resp.status_code = 403
+        bad_resp.json.return_value = {
+            "statusCode": 403,
+            "name": "validation_error",
+            "message": "You can only send testing emails to your own email address.",
+        }
+        http.post.return_value = bad_resp
+        mock_http_cls.return_value = http
+
+        reg_err = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "other.investigator@example.org",
+                "full_name": "Other Investigator",
+                "organization": "Forensics Unit",
+                "password": "ForensicPass!2026",
+            },
+        )
+        assert reg_err.status_code == 502
+        detail = reg_err.json()["detail"]
+        assert "HTTP 403" in detail
+        assert "testing emails" in detail
+        assert "RESEND_FROM_EMAIL" in detail
+        assert "re_secret_test_key" not in detail
+
+    # 4. Read-only role summary & RBAC + Admin user management checks
+    with db_session.SessionLocal() as db:
+        summary = get_user_role_summary(db)
+        assert summary["total_accounts"] == 2
+        assert summary["by_role"]["Administrator"] == 1
+        assert summary["by_role"]["Forensic Investigator"] == 1
+        assert summary["duplicate_emails_count"] == 0
+
+        # Simulate pre-admin DB state by temporarily checking promote_first_administrator rejects duplicate admin
+        from app.services.admin_bootstrap import AdminBootstrapError
+        with pytest.raises(AdminBootstrapError):
+            promote_first_administrator(db, email="existing.inv@example.org", actor_email="cli:op", method="cli")
+
+    # Non-admin cannot access Admin endpoints
+    assert client.get("/api/v1/users", headers={"Authorization": f"Bearer {inv_tok}"}).status_code == 403
+    assert client.get("/api/v1/users", headers={"Authorization": f"Bearer {adm_tok}"}).status_code == 200
