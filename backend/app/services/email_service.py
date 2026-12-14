@@ -1,19 +1,19 @@
-"""Email delivery service (SMTP with STARTTLS/SSL in production, safe file outbox in dev/test)."""
+"""Email delivery service (Gmail/STARTTLS SMTP in production, safe file outbox in dev/test)."""
 
 from __future__ import annotations
 
 import json
 import smtplib
+import ssl
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.utils import formataddr
 from pathlib import Path
 
-import httpx
-
 from app.core.config import get_settings
-from app.core.logging import logger, redact_sensitive
+from app.core.logging import logger
 
 
 @dataclass(frozen=True)
@@ -30,42 +30,54 @@ class EmailDeliveryError(RuntimeError):
 class EmailService:
     def send_email(self, *, to_email: str, subject: str, body_text: str, metadata: dict | None = None) -> EmailDeliveryResult:
         settings = get_settings()
-        if settings.EMAIL_MODE == "resend":
-            return self._send_via_resend(to_email=to_email, subject=subject, body_text=body_text)
         if settings.EMAIL_MODE == "smtp":
             self._validate_smtp_settings()
+            host = settings.SMTP_HOST.strip()
+            port = int(settings.SMTP_PORT)
+            username = settings.SMTP_USERNAME.strip()
+            password = settings.SMTP_PASSWORD.strip()
+            from_email = settings.SMTP_FROM_EMAIL.strip()
+            from_name = (settings.SMTP_FROM_NAME or "").strip()
+
             msg = EmailMessage()
             msg["Subject"] = subject
-            msg["From"] = settings.SMTP_FROM_EMAIL
+            msg["From"] = formataddr((from_name, from_email)) if from_name else from_email
             msg["To"] = to_email
             msg.set_content(body_text)
 
+            tls_context = ssl.create_default_context()
+            use_starttls = bool(settings.SMTP_USE_TLS or port == 587)
             try:
-                if settings.SMTP_PORT == 465:
-                    with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
-                        if settings.SMTP_USERNAME:
-                            server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                if port == 465:
+                    with smtplib.SMTP_SSL(host, port, timeout=15, context=tls_context) as server:
+                        if username:
+                            server.login(username, password)
                         server.send_message(msg)
                 else:
-                    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
+                    with smtplib.SMTP(host, port, timeout=15) as server:
                         server.ehlo()
-                        if settings.SMTP_USE_TLS:
-                            server.starttls()
+                        if use_starttls:
+                            server.starttls(context=tls_context)
                             server.ehlo()
-                        if settings.SMTP_USERNAME:
-                            server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                        if username:
+                            server.login(username, password)
                         server.send_message(msg)
-                logger.info("Email delivered via SMTP host=%s port=%s", settings.SMTP_HOST, settings.SMTP_PORT)
+                logger.info("Email delivered via SMTP host=%s port=%s starttls=%s", host, port, use_starttls)
                 return EmailDeliveryResult(delivered=True, mode="smtp")
             except smtplib.SMTPAuthenticationError as exc:
-                logger.error("SMTP authentication failed for host=%s user=%s", settings.SMTP_HOST, settings.SMTP_USERNAME)
+                logger.error("SMTP authentication failed for host=%s", host)
                 raise EmailDeliveryError(
-                    "SMTP authentication failed. Verify SMTP_USERNAME and your provider App Password in .env."
+                    "SMTP authentication failed. Verify SMTP_USERNAME and your Gmail App Password."
+                ) from exc
+            except TimeoutError as exc:
+                logger.error("SMTP connection timeout for host=%s port=%s", host, port)
+                raise EmailDeliveryError(
+                    f"SMTP connection timed out reaching {host}:{port}. Verify outbound SMTP port {port} access."
                 ) from exc
             except (smtplib.SMTPException, OSError) as exc:
-                logger.error("SMTP delivery error (%s) for host=%s:%s", type(exc).__name__, settings.SMTP_HOST, settings.SMTP_PORT)
+                logger.error("SMTP delivery error (%s) for host=%s:%s", type(exc).__name__, host, port)
                 raise EmailDeliveryError(
-                    f"SMTP email delivery failed ({type(exc).__name__}). Verify SMTP_HOST, SMTP_PORT, and TLS settings."
+                    f"SMTP email delivery failed ({type(exc).__name__}). Verify SMTP_HOST, SMTP_PORT, and STARTTLS settings."
                 ) from exc
 
         try:
@@ -91,79 +103,20 @@ class EmailService:
     def _validate_smtp_settings() -> None:
         settings = get_settings()
         missing: list[str] = []
-        if not settings.SMTP_HOST:
+        host = settings.SMTP_HOST.strip()
+        from_email = settings.SMTP_FROM_EMAIL.strip()
+        username = settings.SMTP_USERNAME.strip()
+        password = settings.SMTP_PASSWORD.strip()
+        if not host:
             missing.append("SMTP_HOST")
-        if not settings.SMTP_FROM_EMAIL:
+        if not from_email or "@" not in from_email:
             missing.append("SMTP_FROM_EMAIL")
-        if settings.SMTP_HOST in {"smtp.gmail.com", "smtp.office365.com"}:
-            if not settings.SMTP_USERNAME:
+        if host in {"smtp.gmail.com", "smtp.office365.com"}:
+            if not username:
                 missing.append("SMTP_USERNAME")
-            if not settings.SMTP_PASSWORD or "CHANGE_ME" in settings.SMTP_PASSWORD:
+            if not password or "CHANGE_ME" in password:
                 missing.append("SMTP_PASSWORD")
         if missing:
             raise EmailDeliveryError(
                 f"SMTP mode enabled but missing required configuration: {', '.join(missing)}."
             )
-
-    @staticmethod
-    def _send_via_resend(*, to_email: str, subject: str, body_text: str) -> EmailDeliveryResult:
-        settings = get_settings()
-        sender = (settings.RESEND_FROM_EMAIL or settings.SMTP_FROM_EMAIL or "").strip()
-        api_key = settings.RESEND_API_KEY.strip()
-        if not api_key or "CHANGE_ME" in api_key:
-            raise EmailDeliveryError("Resend mode enabled but RESEND_API_KEY is missing or placeholder.")
-        if not sender:
-            raise EmailDeliveryError("Resend mode enabled but RESEND_FROM_EMAIL is missing.")
-
-        try:
-            with httpx.Client(timeout=15.0) as client:
-                resp = client.post(
-                    "https://api.resend.com/emails",
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                        "User-Agent": "EvidenceTrace/1.0",
-                    },
-                    json={
-                        "from": sender,
-                        "to": [to_email],
-                        "subject": subject,
-                        "text": body_text,
-                    },
-                )
-            if resp.status_code >= 400:
-                provider_msg = ""
-                err_name = ""
-                try:
-                    err_body = resp.json()
-                    if isinstance(err_body, dict):
-                        provider_msg = redact_sensitive(str(err_body.get("message") or "")).strip()[:240]
-                        err_name = redact_sensitive(str(err_body.get("name") or "")).strip()[:64]
-                except ValueError:
-                    provider_msg = ""
-                logger.error(
-                    "Resend API error status=%s name=%s msg=%s",
-                    resp.status_code,
-                    err_name or "unknown",
-                    provider_msg or "no_message",
-                )
-                if resp.status_code == 403:
-                    hint = (
-                        "Verify your sender domain in Resend and set RESEND_FROM_EMAIL to that domain "
-                        "(Resend's onboarding@resend.dev test sender only delivers to your own Resend account email)."
-                    )
-                    detail = f"Email delivery API rejected request (HTTP 403): {provider_msg}. {hint}" if provider_msg else f"Email delivery API rejected request (HTTP 403). {hint}"
-                    raise EmailDeliveryError(detail)
-                detail = (
-                    f"Email delivery API rejected request (HTTP {resp.status_code}): {provider_msg}"
-                    if provider_msg
-                    else f"Email delivery API rejected request (HTTP {resp.status_code})."
-                )
-                raise EmailDeliveryError(detail)
-            logger.info("Email delivered via Resend HTTPS API")
-            return EmailDeliveryResult(delivered=True, mode="resend")
-        except EmailDeliveryError:
-            raise
-        except httpx.HTTPError as exc:
-            logger.error("Resend HTTPS delivery failed (%s)", type(exc).__name__)
-            raise EmailDeliveryError(f"HTTPS email delivery failed ({type(exc).__name__}).") from exc

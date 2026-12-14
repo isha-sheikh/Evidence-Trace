@@ -200,47 +200,64 @@ def test_postgres_persistent_encrypted_blob_storage_roundtrip(client):
         assert exc_info.value.status_code == 404
 
 
-def test_resend_https_email_delivery_and_config_validation():
+def test_gmail_smtp_config_validation_and_ssl_465_delivery():
     from app.services.email_service import EmailService
 
-    with pytest.raises(ValueError, match="RESEND_API_KEY"):
-        Settings(**_valid_prod_kwargs(EMAIL_MODE="resend", RESEND_API_KEY="", RESEND_FROM_EMAIL="noreply@example.org"))
+    with pytest.raises(ValueError, match="SMTP_PASSWORD"):
+        Settings(**_valid_prod_kwargs(EMAIL_MODE="smtp", SMTP_HOST="smtp.gmail.com", SMTP_PASSWORD=""))
 
-    prod_settings = Settings(
+    with pytest.raises(ValueError, match="SMTP_FROM_EMAIL"):
+        Settings(**_valid_prod_kwargs(EMAIL_MODE="smtp", SMTP_FROM_EMAIL="invalid-sender"))
+
+    ssl_settings = Settings(
         **_valid_prod_kwargs(
-            EMAIL_MODE="resend",
-            RESEND_API_KEY="re_test_key_placeholder",
-            RESEND_FROM_EMAIL="EvidenceTrace <onboarding@resend.dev>",
+            EMAIL_MODE="smtp",
+            SMTP_HOST="smtp.gmail.com",
+            SMTP_PORT=465,
+            SMTP_USE_TLS=True,
+            SMTP_USERNAME="forensics@gmail.com",
+            SMTP_PASSWORD="gmail-app-password-token",
+            SMTP_FROM_EMAIL="forensics@gmail.com",
+            SMTP_FROM_NAME="EvidenceTrace",
         )
     )
     sent: dict = {}
 
-    def fake_post(url, headers=None, json=None):
-        sent["url"] = url
-        sent["headers"] = headers
-        sent["json"] = json
-        resp = MagicMock()
-        resp.status_code = 200
-        return resp
+    class FakeSSLSMTP:
+        def __init__(self, host, port, timeout=15, context=None):
+            sent["host"] = host
+            sent["port"] = port
+            sent["has_context"] = context is not None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def login(self, user, pw):
+            sent["login"] = (user, pw)
+
+        def send_message(self, msg):
+            sent["from"] = msg["From"]
+            sent["to"] = msg["To"]
 
     with (
-        patch("app.services.email_service.get_settings", return_value=prod_settings),
-        patch("app.services.email_service.httpx.Client") as mock_http_cls,
+        patch("app.services.email_service.get_settings", return_value=ssl_settings),
+        patch("app.services.email_service.smtplib.SMTP_SSL", FakeSSLSMTP),
     ):
-        http = MagicMock()
-        http.__enter__.return_value = http
-        http.post.side_effect = fake_post
-        mock_http_cls.return_value = http
-
         res = EmailService().send_email(
             to_email="investigator@example.org",
             subject="Verify Account",
             body_text="Verify link",
         )
         assert res.delivered is True
-        assert res.mode == "resend"
-        assert sent["url"] == "https://api.resend.com/emails"
-        assert sent["json"]["to"] == ["investigator@example.org"]
+        assert res.mode == "smtp"
+        assert sent["host"] == "smtp.gmail.com"
+        assert sent["port"] == 465
+        assert sent["has_context"] is True
+        assert sent["from"] == "EvidenceTrace <forensics@gmail.com>"
+        assert sent["to"] == "investigator@example.org"
 
 
 def test_sqlite_to_postgres_migration_preserves_data_and_verifies_hashes(tmp_path: Path):
@@ -392,9 +409,14 @@ def test_production_cors_500_headers_docs_disabled_and_login_flow(tmp_path: Path
         "COOKIE_SAMESITE": "none",
         "DATABASE_URL": "postgresql://evidencetrace_app:StrongPass123!@pg.internal:5432/evidencetrace",
         "STORAGE_BACKEND": "postgres",
-        "EMAIL_MODE": "resend",
-        "RESEND_API_KEY": "re_test_key_placeholder",
-        "RESEND_FROM_EMAIL": "EvidenceTrace <onboarding@resend.dev>",
+        "EMAIL_MODE": "smtp",
+        "SMTP_HOST": "smtp.gmail.com",
+        "SMTP_PORT": "587",
+        "SMTP_USE_TLS": "true",
+        "SMTP_USERNAME": "forensics.sender@gmail.com",
+        "SMTP_PASSWORD": "gmail-app-password-token",
+        "SMTP_FROM_EMAIL": "forensics.sender@gmail.com",
+        "SMTP_FROM_NAME": "EvidenceTrace",
     }
 
     # Verify overly permissive regex is rejected in production
@@ -750,11 +772,10 @@ def test_postgres_enum_columns_and_dashboard_audit_end_to_end(client):
     assert client.get("/api/v1/users/admin/overview", headers=adm_h).status_code == 200
 
 
-def test_resend_403_clear_error_case_insensitive_email_and_admin_restoration(client):
-    from unittest.mock import patch
+def test_smtp_error_no_secret_leak_case_insensitive_email_and_admin_restoration(client):
+    import smtplib
     from app.services.admin_bootstrap import get_user_role_summary, promote_first_administrator
     from app.db import session as db_session
-    from app.db.models import User
     from tests.conftest import create_verified_user, login_token
 
     # 1. Verified user login succeeds without calling EmailService.send_email
@@ -779,30 +800,46 @@ def test_resend_403_clear_error_case_insensitive_email_and_admin_restoration(cli
     )
     assert dup_res.status_code == 409
 
-    # 3. Resend HTTP 403 error surfaces clear actionable message without leaking API key
-    prod_resend = Settings(
+    # 3. SMTP failure surfaces clear error without leaking Gmail App Password
+    prod_smtp = Settings(
         **_valid_prod_kwargs(
-            EMAIL_MODE="resend",
-            RESEND_API_KEY="re_secret_test_key_should_never_leak",
-            RESEND_FROM_EMAIL="EvidenceTrace <onboarding@resend.dev>",
+            EMAIL_MODE="smtp",
+            SMTP_HOST="smtp.gmail.com",
+            SMTP_PORT=587,
+            SMTP_USE_TLS=True,
+            SMTP_USERNAME="forensics@gmail.com",
+            SMTP_PASSWORD="gmail-secret-app-password-never-leak",
+            SMTP_FROM_EMAIL="forensics@gmail.com",
+            SMTP_FROM_NAME="EvidenceTrace",
         )
     )
-    with (
-        patch("app.services.email_service.get_settings", return_value=prod_resend),
-        patch("app.services.email_service.httpx.Client") as mock_http_cls,
-    ):
-        http = MagicMock()
-        http.__enter__.return_value = http
-        bad_resp = MagicMock()
-        bad_resp.status_code = 403
-        bad_resp.json.return_value = {
-            "statusCode": 403,
-            "name": "validation_error",
-            "message": "You can only send testing emails to your own email address.",
-        }
-        http.post.return_value = bad_resp
-        mock_http_cls.return_value = http
 
+    class AuthFailSMTP:
+        def __init__(self, *_a, **_kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+        def ehlo(self):
+            pass
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, *_a):
+            raise smtplib.SMTPAuthenticationError(535, b"Bad credentials")
+
+        def send_message(self, *_a):
+            pass
+
+    with (
+        patch("app.services.email_service.get_settings", return_value=prod_smtp),
+        patch("app.services.email_service.smtplib.SMTP", AuthFailSMTP),
+    ):
         reg_err = client.post(
             "/api/v1/auth/register",
             json={
@@ -814,10 +851,8 @@ def test_resend_403_clear_error_case_insensitive_email_and_admin_restoration(cli
         )
         assert reg_err.status_code == 502
         detail = reg_err.json()["detail"]
-        assert "HTTP 403" in detail
-        assert "testing emails" in detail
-        assert "RESEND_FROM_EMAIL" in detail
-        assert "re_secret_test_key" not in detail
+        assert "SMTP authentication failed" in detail
+        assert "gmail-secret-app-password-never-leak" not in detail
 
     # 4. Read-only role summary & RBAC + Admin user management checks
     with db_session.SessionLocal() as db:
@@ -835,3 +870,203 @@ def test_resend_403_clear_error_case_insensitive_email_and_admin_restoration(cli
     # Non-admin cannot access Admin endpoints
     assert client.get("/api/v1/users", headers={"Authorization": f"Bearer {inv_tok}"}).status_code == 403
     assert client.get("/api/v1/users", headers={"Authorization": f"Bearer {adm_tok}"}).status_code == 200
+
+
+def test_gmail_smtp_registration_resend_verify_and_password_reset_flow(client):
+    import re
+    import smtplib
+    from urllib.parse import parse_qs, urlparse
+    from app.services.email_service import EmailService
+
+    sent_messages: list[dict] = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=15):
+            self.host = host
+            self.port = port
+            self.timeout = timeout
+            self.events: list[str] = []
+            self.tls_context = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ehlo(self):
+            self.events.append("ehlo")
+
+        def starttls(self, context=None):
+            self.events.append("starttls")
+            self.tls_context = context
+
+        def login(self, user, password):
+            self.events.append(f"login:{user}")
+            assert user == "forensics.sender@gmail.com"
+            assert password == "abcd efgh ijkl mnop"
+
+        def send_message(self, msg):
+            self.events.append("send_message")
+            sent_messages.append(
+                {
+                    "host": self.host,
+                    "port": self.port,
+                    "events": list(self.events),
+                    "has_ssl_context": self.tls_context is not None,
+                    "from": msg["From"],
+                    "to": msg["To"],
+                    "subject": msg["Subject"],
+                    "body": msg.get_content(),
+                }
+            )
+
+    gmail_settings = Settings(
+        **_valid_prod_kwargs(
+            EMAIL_MODE="smtp",
+            SMTP_HOST="smtp.gmail.com",
+            SMTP_PORT=587,
+            SMTP_USE_TLS=False,  # Even if omitted, port 587 must enforce STARTTLS
+            SMTP_USERNAME="forensics.sender@gmail.com",
+            SMTP_PASSWORD="abcd efgh ijkl mnop",
+            SMTP_FROM_EMAIL="forensics.sender@gmail.com",
+            SMTP_FROM_NAME="EvidenceTrace",
+        )
+    )
+
+    with (
+        patch("app.services.email_service.get_settings", return_value=gmail_settings),
+        patch("app.api.v1.auth.get_settings", return_value=gmail_settings),
+        patch("app.services.email_service.smtplib.SMTP", FakeSMTP),
+    ):
+        # 1. Registration sends verification email via Gmail STARTTLS SMTP
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "gmail.analyst@example.org",
+                "full_name": "Gmail SMTP Analyst",
+                "organization": "Digital Forensics Lab",
+                "password": "StrongGmail!2026",
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        assert reg.json()["delivery_mode"] == "smtp"
+        assert len(sent_messages) == 1
+        assert sent_messages[0]["host"] == "smtp.gmail.com"
+        assert sent_messages[0]["port"] == 587
+        assert sent_messages[0]["events"] == ["ehlo", "starttls", "ehlo", "login:forensics.sender@gmail.com", "send_message"]
+        assert sent_messages[0]["has_ssl_context"] is True
+        assert sent_messages[0]["from"] == "EvidenceTrace <forensics.sender@gmail.com>"
+        assert sent_messages[0]["to"] == "gmail.analyst@example.org"
+
+        # Extract initial verification token
+        m1 = re.search(r"https?://[^\s]+verify-email\?token=([A-Za-z0-9\-_]+)", sent_messages[0]["body"])
+        assert m1 is not None
+        first_token = m1.group(1)
+
+        # 2. Resend verification sends a fresh token and invalidates the old one
+        resend = client.post("/api/v1/auth/resend-verification", json={"email": "gmail.analyst@example.org"})
+        assert resend.status_code == 200
+        assert resend.json()["delivery_mode"] == "smtp"
+        assert len(sent_messages) == 2
+        m2 = re.search(r"https?://[^\s]+verify-email\?token=([A-Za-z0-9\-_]+)", sent_messages[1]["body"])
+        assert m2 is not None
+        second_token = m2.group(1)
+        assert second_token != first_token
+
+        # Old token must be rejected; latest token verifies account
+        assert client.post("/api/v1/auth/verify-email", json={"token": first_token}).status_code == 400
+        assert client.post("/api/v1/auth/verify-email", json={"token": second_token}).status_code == 200
+
+        # 3. Verified user signs in and RBAC remains enforced (Forensic Investigator != Administrator)
+        login_res = client.post(
+            "/api/v1/auth/login",
+            json={"email": "gmail.analyst@example.org", "password": "StrongGmail!2026"},
+        )
+        assert login_res.status_code == 200, login_res.text
+        jwt_tok = login_res.json()["access_token"]
+        assert login_res.json()["user"]["role"] == "Forensic Investigator"
+        assert client.get("/api/v1/users", headers={"Authorization": f"Bearer {jwt_tok}"}).status_code == 403
+
+        # 4. Forgot-password & reset-password via Gmail SMTP
+        forgot = client.post("/api/v1/auth/forgot-password", json={"email": "gmail.analyst@example.org"})
+        assert forgot.status_code == 200
+        assert len(sent_messages) == 3
+        m_reset = re.search(r"https?://[^\s]+reset-password\?token=([A-Za-z0-9\-_]+)", sent_messages[2]["body"])
+        assert m_reset is not None
+        reset_tok = m_reset.group(1)
+
+        reset = client.post(
+            "/api/v1/auth/reset-password",
+            json={"token": reset_tok, "new_password": "UpdatedGmail!2026"},
+        )
+        assert reset.status_code == 200
+        assert (
+            client.post(
+                "/api/v1/auth/login",
+                json={"email": "gmail.analyst@example.org", "password": "UpdatedGmail!2026"},
+            ).status_code
+            == 200
+        )
+
+    # 5. Graceful failure handling & zero secret leakage on SMTPAuthenticationError / TimeoutError / SMTPException
+    secret_app_pw = "super-secret-gmail-app-pw"
+    fail_settings = Settings(
+        **_valid_prod_kwargs(
+            EMAIL_MODE="smtp",
+            SMTP_HOST="smtp.gmail.com",
+            SMTP_PORT=587,
+            SMTP_USE_TLS=True,
+            SMTP_USERNAME="forensics.sender@gmail.com",
+            SMTP_PASSWORD=secret_app_pw,
+            SMTP_FROM_EMAIL="forensics.sender@gmail.com",
+            SMTP_FROM_NAME="EvidenceTrace",
+        )
+    )
+
+    for exc_instance, expected_fragment in [
+        (smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted"), "SMTP authentication failed"),
+        (TimeoutError("timed out"), "timed out"),
+        (smtplib.SMTPException("relay denied"), "SMTP email delivery failed"),
+    ]:
+        class FailingSMTP:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def ehlo(self):
+                pass
+
+            def starttls(self, context=None):
+                pass
+
+            def login(self, *_args):
+                raise exc_instance
+
+            def send_message(self, *_args):
+                pass
+
+        logged: list[str] = []
+        with (
+            patch("app.services.email_service.get_settings", return_value=fail_settings),
+            patch("app.services.email_service.smtplib.SMTP", FailingSMTP),
+            patch("app.services.email_service.logger.error", side_effect=lambda msg, *a: logged.append(msg % a)),
+        ):
+            fail_res = client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": "smtp.error.check@example.org",
+                    "full_name": "SMTP Error Check",
+                    "organization": "Lab",
+                    "password": "StrongGmail!2026",
+                },
+            )
+            assert fail_res.status_code == 502
+            assert expected_fragment in fail_res.json()["detail"]
+            assert secret_app_pw not in fail_res.json()["detail"]
+            assert all(secret_app_pw not in entry for entry in logged)

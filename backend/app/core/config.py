@@ -107,16 +107,15 @@ class Settings(BaseSettings):
         default_factory=lambda: _load_or_create_dev_secret("FABRIC_LEDGER_SIGNING_KEY", lambda: secrets.token_hex(32))
     )
 
-    EMAIL_MODE: Literal["smtp", "resend", "outbox"] = "outbox"
+    EMAIL_MODE: Literal["smtp", "outbox"] = "outbox"
     EMAIL_OUTBOX_DIR: str = "./email_outbox"
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 1025
     SMTP_USERNAME: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = "noreply@evidencetrace.local"
+    SMTP_FROM_NAME: str = "EvidenceTrace"
     SMTP_USE_TLS: bool = False
-    RESEND_API_KEY: str = ""
-    RESEND_FROM_EMAIL: str = ""
 
     RATE_LIMIT_REQUESTS_PER_MINUTE: int = 120
     AUTH_RATE_LIMIT_PER_MINUTE: int = 15
@@ -205,12 +204,11 @@ class Settings(BaseSettings):
                 raise ValueError("Overly permissive ALLOWED_ORIGIN_REGEX is forbidden in production.")
             if self.EMAIL_MODE == "smtp" and (not self.SMTP_HOST or self.SMTP_HOST == "localhost"):
                 raise ValueError("Production SMTP mode requires a valid external SMTP_HOST.")
-            if self.EMAIL_MODE == "smtp" and self.SMTP_USERNAME and (not self.SMTP_PASSWORD or "CHANGE_ME" in self.SMTP_PASSWORD):
-                raise ValueError("Production SMTP mode requires valid SMTP_PASSWORD.")
-            if self.EMAIL_MODE == "resend" and (not self.RESEND_API_KEY or "CHANGE_ME" in self.RESEND_API_KEY):
-                raise ValueError("Production Resend mode requires valid RESEND_API_KEY.")
-            if self.EMAIL_MODE == "resend" and not (self.RESEND_FROM_EMAIL or self.SMTP_FROM_EMAIL):
-                raise ValueError("Production Resend mode requires RESEND_FROM_EMAIL or SMTP_FROM_EMAIL.")
+            if self.EMAIL_MODE == "smtp" and (not self.SMTP_FROM_EMAIL or "@" not in self.SMTP_FROM_EMAIL):
+                raise ValueError("Production SMTP mode requires a valid SMTP_FROM_EMAIL.")
+            if self.EMAIL_MODE == "smtp" and (not self.SMTP_PASSWORD or "CHANGE_ME" in self.SMTP_PASSWORD):
+                if self.SMTP_USERNAME or self.SMTP_HOST in {"smtp.gmail.com", "smtp.office365.com"}:
+                    raise ValueError("Production SMTP mode requires valid SMTP_USERNAME and SMTP_PASSWORD.")
         return self
 
 

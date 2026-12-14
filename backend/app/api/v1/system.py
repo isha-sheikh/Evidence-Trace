@@ -393,11 +393,7 @@ def get_system_health(
         },
         "email": {
             "mode": settings.EMAIL_MODE,
-            "smtp_host": (
-                settings.SMTP_HOST
-                if settings.EMAIL_MODE == "smtp"
-                else ("resend_https" if settings.EMAIL_MODE == "resend" else "local_outbox")
-            ),
+            "smtp_host": settings.SMTP_HOST if settings.EMAIL_MODE == "smtp" else "local_outbox",
         },
     }
 

@@ -2,7 +2,7 @@
 # Simplest safe first deployment:
 #   Vercel Free (Frontend) -> Render Free Docker Web Service (FastAPI)
 #   -> Neon Free PostgreSQL (Metadata + encrypted_objects AES-256-GCM persistent vault)
-#   -> Resend Free HTTPS Email API (port 443; avoids Render Free blocked SMTP ports)
+#   -> Gmail SMTP STARTTLS (smtp.gmail.com:587 with Google App Password)
 # No MinIO or Backblaze B2 setup required for initial launch; switch STORAGE_BACKEND=minio later when scaling.
 
 services:
@@ -41,7 +41,15 @@ services:
       - key: FABRIC_MODE
         value: simulation
       - key: EMAIL_MODE
-        value: resend
+        value: smtp
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USE_TLS
+        value: "true"
+      - key: SMTP_FROM_NAME
+        value: EvidenceTrace
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
@@ -50,9 +58,11 @@ services:
         sync: false
       - key: FABRIC_LEDGER_SIGNING_KEY
         sync: false
-      - key: RESEND_API_KEY
+      - key: SMTP_USERNAME
         sync: false
-      - key: RESEND_FROM_EMAIL
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
         sync: false
       - key: ADMIN_BOOTSTRAP_TOKEN
         sync: false
