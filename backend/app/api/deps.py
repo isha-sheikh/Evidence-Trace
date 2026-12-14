@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Callable
+import uuid
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -99,6 +100,14 @@ def require_roles(*allowed_roles: str) -> Callable[[User], User]:
     return _guard
 
 
+def _ensure_uuid_or_404(db: Session, value: str, detail: str) -> None:
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        try:
+            uuid.UUID(value)
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail) from exc
+
+
 def get_authorized_case(
     db: Session,
     case_id: str,
@@ -106,6 +115,7 @@ def get_authorized_case(
     *,
     require_write: bool = False,
 ) -> ForensicCase:
+    _ensure_uuid_or_404(db, case_id, "Case not found.")
     case = db.execute(select(ForensicCase).where(ForensicCase.id == case_id)).scalar_one_or_none()
     if case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
@@ -152,6 +162,7 @@ def get_authorized_evidence(
     *,
     require_modify: bool = False,
 ) -> EvidenceItem:
+    _ensure_uuid_or_404(db, evidence_id, "Evidence item not found.")
     ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == evidence_id)).scalar_one_or_none()
     if ev is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence item not found.")

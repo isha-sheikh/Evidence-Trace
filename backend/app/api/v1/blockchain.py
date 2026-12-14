@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -82,6 +84,11 @@ def list_blockchain_transactions(
     if mode:
         stmt = stmt.where(BlockchainTransaction.mode == mode)
     if entity_id:
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            try:
+                uuid.UUID(entity_id)
+            except ValueError:
+                return []
         stmt = stmt.where(BlockchainTransaction.entity_id == entity_id)
 
     txs = db.execute(stmt.order_by(BlockchainTransaction.block_number.desc()).limit(300)).scalars().all()

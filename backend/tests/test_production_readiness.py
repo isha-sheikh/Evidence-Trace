@@ -636,3 +636,115 @@ def test_postgres_uuid_dialect_binding_across_models():
     assert (bp(sample_uuid) if bp else str(sample_uuid)) == str(sample_uuid)
     assert isinstance(rp(sample_uuid), str)
     assert rp(sample_uuid) == str(sample_uuid)
+
+
+def test_postgres_enum_columns_and_dashboard_audit_end_to_end(client):
+    from sqlalchemy import String, cast, create_engine, func, insert, or_, select
+    from sqlalchemy.dialects import sqlite
+    from app.db.models import (
+        AccessAuditLog,
+        CustodyEvent,
+        EvidenceItem,
+        ForensicCase,
+        SecurityAuditLog,
+        VerificationLog,
+    )
+    from tests.conftest import create_verified_user, login_token
+
+    pg_engine = create_engine("postgresql+psycopg://u:p@localhost/d")
+    pg_dialect = pg_engine.dialect
+    sqlite_dialect = sqlite.dialect()
+
+    enum_cols = [
+        (EvidenceItem, "evidence_type", "evidence_type_enum", "document"),
+        (EvidenceItem, "custody_status", "custody_status_enum", "REGISTERED"),
+        (AccessAuditLog, "action", "audit_action_enum", "VIEW"),
+        (VerificationLog, "result", "verification_result_enum", "VERIFIED_MATCH"),
+    ]
+    for model_cls, col_name, pg_type_name, sample_val in enum_cols:
+        col = model_cls.__table__.c[col_name]
+        assert col.type.compile(dialect=pg_dialect) == pg_type_name
+        assert col.type.compile(dialect=sqlite_dialect).startswith("VARCHAR(")
+
+        ins_sql = str(insert(model_cls).compile(dialect=pg_dialect))
+        assert f"%({col_name})s::VARCHAR" not in ins_sql, ins_sql
+
+        where_sql = str(select(func.count(model_cls.id)).where(col == sample_val).compile(dialect=pg_dialect))
+        assert "::VARCHAR" not in where_sql, where_sql
+
+    # Verify SecurityAuditLog.entity_id subqueries cast UUID to VARCHAR cleanly
+    cast_sql = str(
+        select(SecurityAuditLog)
+        .where(
+            or_(
+                SecurityAuditLog.entity_id.in_(select(cast(EvidenceItem.id, String))),
+                SecurityAuditLog.entity_id.in_(select(cast(ForensicCase.id, String))),
+                SecurityAuditLog.entity_id.in_(select(cast(CustodyEvent.id, String))),
+            )
+        )
+        .compile(dialect=pg_dialect)
+    )
+    assert "CAST(evidence_items.id AS VARCHAR)" in cast_sql
+    assert "CAST(cases.id AS VARCHAR)" in cast_sql
+    assert "CAST(custody_events.id AS VARCHAR)" in cast_sql
+
+    # End-to-end verification across Dashboard and all primary forensic modules
+    create_verified_user(email="dash.admin@example.org", full_name="Dash Admin", role="Administrator")
+    create_verified_user(email="dash.inv@example.org", full_name="Dash Investigator", role="Forensic Investigator")
+    create_verified_user(email="dash.recv@example.org", full_name="Dash Receiver", role="Police Officer")
+
+    adm_tok = login_token(client, "dash.admin@example.org")
+    inv_tok = login_token(client, "dash.inv@example.org")
+    adm_h = {"Authorization": f"Bearer {adm_tok}"}
+    inv_h = {"Authorization": f"Bearer {inv_tok}"}
+
+    # 1. Dashboard loads cleanly for both Administrator and non-privileged Investigator
+    assert client.get("/api/v1/dashboard/summary", headers=adm_h).status_code == 200
+    assert client.get("/api/v1/dashboard/summary", headers=inv_h).status_code == 200
+
+    # 2. Case creation + Evidence upload + Derivative + Verify + Audit + Blockchain + Notifications
+    case_res = client.post(
+        "/api/v1/cases",
+        headers=inv_h,
+        json={"case_number": "CASE-PG-E2E-001", "title": "PostgreSQL Dashboard Fix Verification", "priority": "HIGH"},
+    )
+    assert case_res.status_code == 201, case_res.text
+    case_id = case_res.json()["id"]
+
+    ev_res = client.post(
+        "/api/v1/evidence",
+        headers=inv_h,
+        data={"case_id": case_id, "title": "System Audit Extract", "evidence_type": "log", "purpose": "Verify full pipeline"},
+        files={"file": ("sys.log", b"2026-12-14T00:00:00Z boot ok\n", "text/plain")},
+    )
+    assert ev_res.status_code == 201, ev_res.text
+    ev_id = ev_res.json()["id"]
+
+    # Invalid enum/UUID filter guards return empty list cleanly without 500
+    assert client.get("/api/v1/evidence?evidence_type=nonexistent", headers=inv_h).json() == []
+    assert client.get("/api/v1/evidence?custody_status=BOGUS", headers=inv_h).json() == []
+    assert client.get("/api/v1/blockchain/transactions?entity_id=not-a-uuid", headers=inv_h).status_code == 200
+
+    ver_res = client.post(
+        f"/api/v1/verify/{ev_id}",
+        headers=inv_h,
+        data={"notes": "Baseline verification"},
+        files={"file": ("sys.log", b"2026-12-14T00:00:00Z boot ok\n", "text/plain")},
+    )
+    assert ver_res.status_code == 200, ver_res.text
+    assert ver_res.json()["result"] == "VERIFIED_MATCH"
+
+    # Re-check Dashboard, Access/Security Audit, Blockchain, Notifications, and Admin overview after live records exist
+    inv_dash = client.get("/api/v1/dashboard/summary", headers=inv_h)
+    assert inv_dash.status_code == 200, inv_dash.text
+    assert inv_dash.json()["metrics"]["total_cases"] == 1
+    assert inv_dash.json()["metrics"]["total_evidence"] == 1
+    assert inv_dash.json()["metrics"]["verified_match"] == 1
+
+    assert client.get("/api/v1/dashboard/summary", headers=adm_h).status_code == 200
+    assert client.get("/api/v1/audit", headers=inv_h).status_code == 200
+    assert client.get("/api/v1/audit/security", headers=inv_h).status_code == 200
+    assert client.get("/api/v1/blockchain/status", headers=inv_h).status_code == 200
+    assert client.get("/api/v1/blockchain/transactions", headers=inv_h).status_code == 200
+    assert client.get("/api/v1/notifications/unread-count", headers=inv_h).status_code == 200
+    assert client.get("/api/v1/users/admin/overview", headers=adm_h).status_code == 200

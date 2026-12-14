@@ -18,6 +18,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import ENUM as PG_ENUM
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -26,6 +27,11 @@ from app.db.session import Base
 
 
 JSON_B = JSON().with_variant(JSONB(), "postgresql")
+
+
+def pg_enum_str(length: int, name: str, *values: str):
+    """Store constrained strings in SQLite and native named ENUMs in PostgreSQL."""
+    return String(length).with_variant(PG_ENUM(*values, name=name, create_type=False), "postgresql")
 
 
 class StrUUID(TypeDecorator):
@@ -202,7 +208,10 @@ class EvidenceItem(Base):
     generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    evidence_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    evidence_type: Mapped[str] = mapped_column(
+        pg_enum_str(32, "evidence_type_enum", "image", "video", "document", "email", "log", "mobile_extraction", "chat_record", "other"),
+        nullable=False,
+    )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -221,7 +230,11 @@ class EvidenceItem(Base):
     disposition_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     archived_by_id: Mapped[str | None] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    custody_status: Mapped[str] = mapped_column(String(32), nullable=False, default="REGISTERED")
+    custody_status: Mapped[str] = mapped_column(
+        pg_enum_str(32, "custody_status_enum", "REGISTERED", "IN_CUSTODY", "PENDING_TRANSFER", "TRANSFERRED", "ARCHIVED"),
+        nullable=False,
+        default="REGISTERED",
+    )
     current_custodian_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     registered_by_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -279,7 +292,11 @@ class AccessAuditLog(Base):
     id: Mapped[str] = mapped_column(StrUUID, primary_key=True, default=new_uuid)
     evidence_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("evidence_items.id", ondelete="RESTRICT"), nullable=False, index=True)
     user_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    action: Mapped[str] = mapped_column(String(24), nullable=False, index=True)  # VIEW|DOWNLOAD|DERIVE|TRANSFER|EXPORT
+    action: Mapped[str] = mapped_column(
+        pg_enum_str(24, "audit_action_enum", "VIEW", "DOWNLOAD", "DERIVE", "TRANSFER", "EXPORT"),
+        nullable=False,
+        index=True,
+    )  # VIEW|DOWNLOAD|DERIVE|TRANSFER|EXPORT
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     metadata_json: Mapped[dict] = mapped_column(JSON_B, nullable=False, default=dict)
@@ -299,7 +316,10 @@ class VerificationLog(Base):
     uploaded_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     computed_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     registered_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
-    result: Mapped[str] = mapped_column(String(32), nullable=False)  # VERIFIED_MATCH | MISMATCH_MODIFIED
+    result: Mapped[str] = mapped_column(
+        pg_enum_str(32, "verification_result_enum", "VERIFIED_MATCH", "MISMATCH_MODIFIED"),
+        nullable=False,
+    )  # VERIFIED_MATCH | MISMATCH_MODIFIED
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")

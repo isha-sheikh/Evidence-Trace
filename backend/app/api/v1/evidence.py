@@ -60,6 +60,17 @@ router = APIRouter(tags=["Evidence & Lineage"])
 VALID_EVIDENCE_TYPES = {
     "image", "video", "document", "email", "log", "mobile_extraction", "chat_record", "other"
 }
+VALID_CUSTODY_STATUSES = {
+    "REGISTERED", "IN_CUSTODY", "PENDING_TRANSFER", "TRANSFERRED", "ARCHIVED"
+}
+
+
+def _is_valid_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+        return True
+    except (ValueError, AttributeError):
+        return False
 
 
 def _evidence_to_response(db: Session, ev: EvidenceItem) -> EvidenceResponse:
@@ -146,14 +157,23 @@ def list_evidence(
 ) -> list[EvidenceResponse]:
     stmt = _authorized_evidence_query(current_user)
     if case_id:
+        if db.bind is not None and db.bind.dialect.name == "postgresql" and not _is_valid_uuid(case_id):
+            response.headers["X-Total-Count"] = "0"
+            return []
         stmt = stmt.where(EvidenceItem.case_id == case_id)
     if evidence_type:
+        if evidence_type not in VALID_EVIDENCE_TYPES:
+            response.headers["X-Total-Count"] = "0"
+            return []
         stmt = stmt.where(EvidenceItem.evidence_type == evidence_type)
     if classification == "original":
         stmt = stmt.where(EvidenceItem.generation == 0)
     elif classification == "derivative":
         stmt = stmt.where(EvidenceItem.generation > 0)
     if custody_status:
+        if custody_status not in VALID_CUSTODY_STATUSES:
+            response.headers["X-Total-Count"] = "0"
+            return []
         stmt = stmt.where(EvidenceItem.custody_status == custody_status)
     if disposition_status:
         stmt = stmt.where(EvidenceItem.disposition_status == disposition_status)

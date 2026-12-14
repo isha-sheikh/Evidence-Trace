@@ -10,7 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
-from sqlalchemy import or_, select
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_case, get_authorized_evidence, get_current_user
@@ -153,17 +153,18 @@ def list_security_audit_logs(
             CaseMember.user_id == current_user.id,
             CaseMember.assignment_status != "REJECTED",
         )
-        auth_case_ids = select(ForensicCase.id).where(
+        auth_case_id_strs = select(cast(ForensicCase.id, String)).where(
             or_(ForensicCase.owner_id == current_user.id, ForensicCase.id.in_(member_case_ids))
         )
-        auth_custody_ids = select(CustodyEvent.id).where(CustodyEvent.evidence_id.in_(auth_ev_ids))
+        auth_ev_id_strs = select(cast(EvidenceItem.id, String)).where(EvidenceItem.id.in_(auth_ev_ids))
+        auth_custody_id_strs = select(cast(CustodyEvent.id, String)).where(CustodyEvent.evidence_id.in_(auth_ev_ids))
         stmt = stmt.where(
             or_(
                 SecurityAuditLog.user_id == current_user.id,
-                (SecurityAuditLog.entity_type == "case") & SecurityAuditLog.entity_id.in_(auth_case_ids),
-                (SecurityAuditLog.entity_type == "evidence") & SecurityAuditLog.entity_id.in_(auth_ev_ids),
-                (SecurityAuditLog.entity_type == "custody") & SecurityAuditLog.entity_id.in_(auth_custody_ids),
-                SecurityAuditLog.entity_id.in_(auth_ev_ids),
+                (SecurityAuditLog.entity_type == "case") & SecurityAuditLog.entity_id.in_(auth_case_id_strs),
+                (SecurityAuditLog.entity_type == "evidence") & SecurityAuditLog.entity_id.in_(auth_ev_id_strs),
+                (SecurityAuditLog.entity_type == "custody") & SecurityAuditLog.entity_id.in_(auth_custody_id_strs),
+                SecurityAuditLog.entity_id.in_(auth_ev_id_strs),
             )
         )
     if event_type:

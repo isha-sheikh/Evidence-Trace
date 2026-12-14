@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_current_user
@@ -176,8 +176,9 @@ def get_dashboard_summary(
     # Security alerts (recent failed/denied events or integrity mismatches)
     sec_stmt = select(SecurityAuditLog).where(SecurityAuditLog.outcome.in_(["FAILURE", "DENIED"]))
     if not is_privileged:
+        ev_id_strs = select(cast(EvidenceItem.id, String)).where(EvidenceItem.id.in_(ev_filter))
         sec_stmt = sec_stmt.where(
-            or_(SecurityAuditLog.user_id == current_user.id, SecurityAuditLog.entity_id.in_(ev_filter))
+            or_(SecurityAuditLog.user_id == current_user.id, SecurityAuditLog.entity_id.in_(ev_id_strs))
         )
     sec_alerts_rows = db.execute(sec_stmt.order_by(SecurityAuditLog.created_at.desc()).limit(6)).scalars().all()
     security_alerts = [
