@@ -1,6 +1,7 @@
 const RAW_API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 const API_BASE = (RAW_API_ORIGIN.endsWith("/api/v1") ? RAW_API_ORIGIN : `${RAW_API_ORIGIN}/api/v1`);
 const TOKEN_KEY = "evidencetrace_token";
+const SESSION_HINT_KEY = "evidencetrace_has_session";
 export const SESSION_EXPIRED_EVENT = "evidencetrace:session-expired";
 export const SESSION_EXPIRED_NOTICE_KEY = "evidencetrace_session_notice";
 export const NOTIFICATIONS_UPDATED_EVENT = "evidencetrace:notifications-updated";
@@ -19,6 +20,26 @@ export class ApiError extends Error {
   }
 }
 
+export function hasSessionHint(): boolean {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSessionHint(active: boolean): void {
+  try {
+    if (active) {
+      localStorage.setItem(SESSION_HINT_KEY, "1");
+    } else {
+      localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function getStoredToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
 }
@@ -29,6 +50,7 @@ export function setStoredToken(token: string | null): void {
     localStorage.removeItem(TOKEN_KEY);
   } else {
     sessionStorage.setItem(TOKEN_KEY, token);
+    setSessionHint(true);
   }
 }
 
@@ -89,6 +111,7 @@ export async function refreshAccessToken(): Promise<string | null> {
         });
         if (!res.ok) {
           setStoredToken(null);
+          setSessionHint(false);
           return null;
         }
         const data = (await res.json()) as { access_token?: string };

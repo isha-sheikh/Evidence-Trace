@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -21,6 +22,7 @@ from app.core.rate_limit import limit_api
 from app.core.security import decode_access_token
 from app.db import session as db_session
 from app.services.audit_service import record_security_audit
+from app.services.storage import EvidenceStorageService
 
 
 _URI_CRED_RE = re.compile(r"[a-zA-Z0-9+.-]+://[^\s'\"]+")
@@ -85,6 +87,11 @@ async def lifespan(_app: FastAPI):
     email_issue = settings.email_configuration_issue()
     if email_issue is not None:
         logger.warning("Email configuration incomplete: %s (startup continues; email sending disabled until fixed)", email_issue)
+    if os.environ.get("RAILWAY_ENVIRONMENT_NAME") == "production" and settings.APP_ENV != "production":
+        logger.warning(
+            "RAILWAY_ENVIRONMENT_NAME=production is active while APP_ENV=%s; set APP_ENV=production, ALLOWED_ORIGINS, COOKIE_SAMESITE=none, and EMAIL_MODE in Railway Variables.",
+            settings.APP_ENV,
+        )
     logger.info("EvidenceTrace backend initialized (env=%s, fabric_mode=%s, email_mode=%s)", settings.APP_ENV, settings.FABRIC_MODE, settings.EMAIL_MODE)
     yield
 
@@ -131,7 +138,7 @@ def create_app() -> FastAPI:
         allow_origin_regex=settings.cors_origin_regex,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
+        allow_headers=["Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin"],
         expose_headers=["Content-Disposition", "X-Evidence-SHA256", "X-Evidence-Integrity-Verified", "X-Total-Count"],
     )
 
@@ -180,6 +187,8 @@ def create_app() -> FastAPI:
     def health_check():
         db_connected = False
         schema_status = "unavailable"
+        storage_connected = False
+        storage_status = "unavailable"
         try:
             with db_session.engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
@@ -187,12 +196,21 @@ def create_app() -> FastAPI:
             schema_status = _check_database_schema(db_session.engine)
         except Exception as exc:
             logger.warning("Health DB probe deferred (%s)", type(exc).__name__)
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                st = pool.submit(EvidenceStorageService().check_health).result(timeout=2.5)
+            storage_connected = bool(st.get("healthy"))
+            storage_status = "ready" if storage_connected else "unavailable"
+        except (FuturesTimeoutError, Exception) as exc:
+            logger.warning("Health storage probe deferred (%s)", type(exc).__name__)
         return {
             "status": "ok",
             "service": settings.APP_NAME,
             "version": settings.APP_VERSION,
             "fabric_mode": settings.FABRIC_MODE,
             "storage_backend": settings.STORAGE_BACKEND,
+            "storage_connected": storage_connected,
+            "storage_status": storage_status,
             "database_connected": db_connected,
             "database_schema": schema_status,
             "email_mode": settings.EMAIL_MODE,

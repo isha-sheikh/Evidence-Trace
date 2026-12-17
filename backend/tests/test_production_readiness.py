@@ -1368,3 +1368,66 @@ def test_aes_master_key_validation_and_railway_settings():
     assert cfg_std.aes_master_key == raw_key
     assert cfg_url.aes_master_key == raw_key
     assert len(cfg_std.aes_master_key) == 32
+
+
+def test_cors_preflight_origins_and_health_storage_probe():
+    from fastapi.testclient import TestClient
+    from app.core.config import get_settings
+    from app.main import create_app
+
+    # FRONTEND_URL is included automatically and JSON-array ALLOWED_ORIGINS / CORS_ORIGINS alias work cleanly
+    json_origins_cfg = Settings(
+        **_valid_prod_kwargs(
+            FRONTEND_URL="https://evidencetrace.vercel.app/",
+            ALLOWED_ORIGINS='["https://preview-1.vercel.app"]',
+        )
+    )
+    assert "https://preview-1.vercel.app" in json_origins_cfg.cors_origins
+    assert "https://evidencetrace.vercel.app" in json_origins_cfg.cors_origins
+
+    # Test real OPTIONS preflight against /api/v1/auth/login and /api/v1/telemetry
+    cors_env = {
+        "APP_ENV": "production",
+        "FRONTEND_URL": "https://evidencetrace.vercel.app",
+        "ALLOWED_ORIGINS": "https://evidencetrace.vercel.app",
+        "ALLOWED_ORIGIN_REGEX": r"^https://evidencetrace-[a-z0-9-]+-byte-forge-ba64\.vercel\.app$",
+        "DATABASE_URL": "postgresql://u:p@localhost:5432/db",
+        "STORAGE_BACKEND": "postgres",
+        "EMAIL_MODE": "brevo",
+        "COOKIE_SAMESITE": "none",
+    }
+    with patch.dict(os.environ, cors_env, clear=False):
+        get_settings.cache_clear()
+        app = create_app()
+        with patch("app.main.EvidenceStorageService.check_health", return_value={"backend": "postgres", "healthy": True}):
+            with TestClient(app) as c:
+                for path in ("/api/v1/auth/login", "/api/v1/telemetry"):
+                    opt = c.options(
+                        path,
+                        headers={
+                            "Origin": "https://evidencetrace.vercel.app",
+                            "Access-Control-Request-Method": "POST",
+                            "Access-Control-Request-Headers": "authorization,content-type",
+                        },
+                    )
+                    assert opt.status_code == 200, opt.text
+                    assert opt.headers.get("access-control-allow-origin") == "https://evidencetrace.vercel.app"
+                    assert opt.headers.get("access-control-allow-credentials") == "true"
+
+                # Preview deployment URL also passes regex CORS preflight
+                prev_opt = c.options(
+                    "/api/v1/auth/login",
+                    headers={
+                        "Origin": "https://evidencetrace-nhzk2fxlo-byte-forge-ba64.vercel.app",
+                        "Access-Control-Request-Method": "POST",
+                    },
+                )
+                assert prev_opt.status_code == 200
+                assert prev_opt.headers.get("access-control-allow-origin") == "https://evidencetrace-nhzk2fxlo-byte-forge-ba64.vercel.app"
+
+                with patch("app.main.db_session.engine.connect", side_effect=TimeoutError("skip remote connect")):
+                    h = c.get("/health")
+                    assert h.status_code == 200
+                    assert h.json()["storage_connected"] is True
+                    assert h.json()["storage_status"] == "ready"
+    get_settings.cache_clear()

@@ -3,9 +3,11 @@ import {
   api,
   broadcastLogout,
   getStoredToken,
+  hasSessionHint,
   refreshAccessToken,
   SESSION_EXPIRED_EVENT,
   SESSION_EXPIRED_NOTICE_KEY,
+  setSessionHint,
   setStoredToken,
 } from "../lib/api";
 import type { User } from "../types";
@@ -26,8 +28,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     let token = getStoredToken();
-    if (!token) {
-      // Attempt silent refresh from HttpOnly cookie if available (e.g. after tab reopen/expired short JWT)
+    if (!token && hasSessionHint()) {
+      // Only attempt silent refresh when this browser has an active/prior session hint (avoids unauthenticated 401 noise)
       token = await refreshAccessToken();
     }
     if (!token) {
@@ -66,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password,
     });
     setStoredToken(res.access_token);
+    setSessionHint(true);
     setUser(res.user);
     return res.user;
   }, []);
@@ -79,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // always clear local session even if token already expired
     } finally {
       sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+      setSessionHint(false);
       setStoredToken(null);
       setUser(null);
       broadcastLogout();

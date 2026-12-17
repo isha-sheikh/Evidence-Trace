@@ -128,6 +128,22 @@ class Settings(BaseSettings):
     AUTH_RATE_LIMIT_PER_MINUTE: int = 15
     UPLOAD_RATE_LIMIT_PER_MINUTE: int = 30
 
+    @model_validator(mode="before")
+    @classmethod
+    def apply_env_aliases(cls, data: object) -> object:
+        if isinstance(data, dict):
+            updated = dict(data)
+            if "ALLOWED_ORIGINS" not in updated and "allowed_origins" not in updated:
+                alias_cors = os.environ.get("CORS_ORIGINS", "").strip()
+                if alias_cors:
+                    updated["ALLOWED_ORIGINS"] = alias_cors
+            if "FRONTEND_URL" not in updated and "frontend_url" not in updated:
+                alias_fe = os.environ.get("FRONTEND_ORIGIN", "").strip()
+                if alias_fe:
+                    updated["FRONTEND_URL"] = alias_fe
+            return updated
+        return data
+
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def normalize_database_url(cls, v: str) -> str:
@@ -179,7 +195,24 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [o.strip().rstrip("/") for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+        raw = self.ALLOWED_ORIGINS.strip()
+        parsed: list[str] = []
+        if raw.startswith("[") and raw.endswith("]"):
+            try:
+                import json
+
+                loaded = json.loads(raw)
+                if isinstance(loaded, list):
+                    parsed = [str(item).strip().strip("'\"").rstrip("/") for item in loaded if str(item).strip()]
+            except Exception:
+                parsed = []
+        if not parsed:
+            parsed = [o.strip().strip("'\"").rstrip("/") for o in raw.split(",") if o.strip()]
+
+        fe = self.FRONTEND_URL.strip().strip("'\"").rstrip("/")
+        if fe.startswith(("http://", "https://")) and fe not in parsed and "*" not in parsed:
+            parsed.append(fe)
+        return parsed
 
     @property
     def cors_origin_regex(self) -> str | None:
