@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -59,6 +61,18 @@ def _check_database_schema(engine) -> str:
     return "ready"
 
 
+def _log_postgres_schema_async(engine) -> None:
+    try:
+        schema_state = _check_database_schema(engine)
+        if schema_state != "ready":
+            logger.error(
+                "PostgreSQL database schema is incomplete (status=%s). Run backend/sql/apply_migrations.py against the database.",
+                schema_state,
+            )
+    except Exception as exc:
+        logger.error("Unable to verify database schema readiness at startup: %s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
@@ -66,16 +80,12 @@ async def lifespan(_app: FastAPI):
     if settings.DATABASE_URL.startswith("sqlite"):
         db_session.ensure_sqlite_migrations(db_session.engine)
     else:
-        try:
-            schema_state = _check_database_schema(db_session.engine)
-            if schema_state != "ready":
-                logger.error(
-                    "PostgreSQL database schema is incomplete (status=%s). Run backend/sql/apply_migrations.py against the database.",
-                    schema_state,
-                )
-        except Exception as exc:
-            logger.error("Unable to verify database schema readiness at startup: %s", type(exc).__name__)
-    logger.info("EvidenceTrace backend initialized (env=%s, fabric_mode=%s)", settings.APP_ENV, settings.FABRIC_MODE)
+        # Never block Uvicorn socket binding on remote PostgreSQL cold wake during startup
+        threading.Thread(target=_log_postgres_schema_async, args=(db_session.engine,), daemon=True).start()
+    email_issue = settings.email_configuration_issue()
+    if email_issue is not None:
+        logger.warning("Email configuration incomplete: %s (startup continues; email sending disabled until fixed)", email_issue)
+    logger.info("EvidenceTrace backend initialized (env=%s, fabric_mode=%s, email_mode=%s)", settings.APP_ENV, settings.FABRIC_MODE, settings.EMAIL_MODE)
     yield
 
 
@@ -168,16 +178,25 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health_check():
-        with db_session.engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        schema_status = _check_database_schema(db_session.engine)
+        db_connected = False
+        schema_status = "unavailable"
+        try:
+            with db_session.engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            db_connected = True
+            schema_status = _check_database_schema(db_session.engine)
+        except Exception as exc:
+            logger.warning("Health DB probe deferred (%s)", type(exc).__name__)
         return {
             "status": "ok",
             "service": settings.APP_NAME,
             "version": settings.APP_VERSION,
             "fabric_mode": settings.FABRIC_MODE,
             "storage_backend": settings.STORAGE_BACKEND,
+            "database_connected": db_connected,
             "database_schema": schema_status,
+            "email_mode": settings.EMAIL_MODE,
+            "email_configured": settings.email_configuration_issue() is None,
         }
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX, dependencies=[Depends(limit_api)])
@@ -185,3 +204,10 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.environ.get("PORT", "8000") or "8000")
+    uvicorn.run("app.main:app", host="0.0.0.0", port=port, workers=1)

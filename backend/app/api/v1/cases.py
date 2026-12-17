@@ -22,6 +22,7 @@ from app.core.permissions import (
     normalize_role,
 )
 from app.core.rate_limit import limit_upload
+from app.core.time_utils import describe_timezone_label, format_report_timestamp, format_utc_iso
 from app.db.models import (
     AccessAuditLog,
     CaseDocument,
@@ -790,7 +791,7 @@ def get_case_timeline(
     case = get_authorized_case(db, case_id, current_user, require_write=False)
     events: list[dict] = [
         {
-            "timestamp": case.created_at.isoformat(),
+            "timestamp": format_utc_iso(case.created_at),
             "category": "CASE",
             "title": f"Case {case.case_number} Opened",
             "detail": case.title,
@@ -798,7 +799,7 @@ def get_case_timeline(
     ]
     if case.closed_at:
         events.append({
-            "timestamp": case.closed_at.isoformat(),
+            "timestamp": format_utc_iso(case.closed_at),
             "category": "CASE_CLOSED",
             "title": f"Case {case.case_number} Closed",
             "detail": case.closed_reason or "Closed",
@@ -807,7 +808,7 @@ def get_case_timeline(
     for n in db.execute(select(CaseNote).where(CaseNote.case_id == case.id)).scalars().all():
         u = db.execute(select(User).where(User.id == n.author_id)).scalar_one_or_none()
         events.append({
-            "timestamp": n.created_at.isoformat(),
+            "timestamp": format_utc_iso(n.created_at),
             "category": "NOTE",
             "title": f"Note ({n.note_type}) by {u.full_name if u else 'Analyst'}",
             "detail": n.content,
@@ -815,7 +816,7 @@ def get_case_timeline(
 
     for d in db.execute(select(CaseDocument).where(CaseDocument.case_id == case.id)).scalars().all():
         events.append({
-            "timestamp": d.created_at.isoformat(),
+            "timestamp": format_utc_iso(d.created_at),
             "category": "DOCUMENT",
             "title": f"Authorization Document: {d.title}",
             "detail": f"{d.doc_type} • {d.original_filename} • SHA-256 {d.sha256_hash[:16]}…",
@@ -825,7 +826,7 @@ def get_case_timeline(
     ev_ids = [e.id for e in ev_items]
     for e in ev_items:
         events.append({
-            "timestamp": e.created_at.isoformat(),
+            "timestamp": format_utc_iso(e.created_at),
             "category": "EVIDENCE" if e.generation == 0 else "DERIVATIVE",
             "title": f"{e.evidence_code} Registered (Gen {e.generation})",
             "detail": f"{e.title} • SHA-256 {e.sha256_hash[:16]}… • TX {e.blockchain_tx_id or '—'}",
@@ -834,14 +835,14 @@ def get_case_timeline(
     if ev_ids:
         for c in db.execute(select(CustodyEvent).where(CustodyEvent.evidence_id.in_(ev_ids))).scalars().all():
             events.append({
-                "timestamp": c.created_at.isoformat(),
+                "timestamp": format_utc_iso(c.created_at),
                 "category": "CUSTODY",
                 "title": f"Custody Transfer ({c.status})",
                 "detail": f"Location: {c.location} • Purpose: {c.purpose}",
             })
         for v in db.execute(select(VerificationLog).where(VerificationLog.evidence_id.in_(ev_ids))).scalars().all():
             events.append({
-                "timestamp": v.created_at.isoformat(),
+                "timestamp": format_utc_iso(v.created_at),
                 "category": "VERIFICATION",
                 "title": f"Integrity Check: {v.result}",
                 "detail": f"File: {v.uploaded_filename} • SHA-256 {v.computed_sha256[:16]}…",
@@ -856,6 +857,8 @@ def generate_case_forensic_report(
     case_id: str,
     request: Request,
     fmt: str = Query(default="json", pattern="^(json|html|pdf)$"),
+    tz: str | None = Query(default=None),
+    utc_offset_minutes: int | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -895,16 +898,18 @@ def generate_case_forensic_report(
     )
     db.commit()
 
+    now_utc = datetime.now(timezone.utc)
+    tz_label = describe_timezone_label(tz, utc_offset_minutes, at_instant=now_utc)
     report_data = {
-        "report_generated_at": datetime.now(timezone.utc).isoformat(),
+        "report_generated_at": format_utc_iso(now_utc),
         "generated_by": {"id": current_user.id, "full_name": current_user.full_name, "email": current_user.email, "role": current_user.role},
         "case": case_resp,
         "authorization_documents": [
-            {"id": d.id, "title": d.title, "doc_type": d.doc_type, "filename": d.original_filename, "sha256_hash": d.sha256_hash, "created_at": d.created_at.isoformat()}
+            {"id": d.id, "title": d.title, "doc_type": d.doc_type, "filename": d.original_filename, "sha256_hash": d.sha256_hash, "created_at": format_utc_iso(d.created_at)}
             for d in docs
         ],
         "notes": [
-            {"id": n.id, "note_type": n.note_type, "content": n.content, "created_at": n.created_at.isoformat()}
+            {"id": n.id, "note_type": n.note_type, "content": n.content, "created_at": format_utc_iso(n.created_at)}
             for n in notes
         ],
         "evidence_items": [
@@ -922,7 +927,7 @@ def generate_case_forensic_report(
                 "custody_status": e.custody_status,
                 "blockchain_tx_id": e.blockchain_tx_id,
                 "blockchain_mode": e.blockchain_mode,
-                "created_at": e.created_at.isoformat(),
+                "created_at": format_utc_iso(e.created_at),
             }
             for e in ev_items
         ],
@@ -936,7 +941,7 @@ def generate_case_forensic_report(
                 "tool_name": ed.tool_name,
                 "tool_version": ed.tool_version,
                 "blockchain_tx_id": ed.blockchain_tx_id,
-                "created_at": ed.created_at.isoformat(),
+                "created_at": format_utc_iso(ed.created_at),
             }
             for ed in edges
         ],
@@ -949,7 +954,7 @@ def generate_case_forensic_report(
                 "location": c.location,
                 "purpose": c.purpose,
                 "status": c.status,
-                "acknowledged_at": c.acknowledged_at.isoformat() if c.acknowledged_at else None,
+                "acknowledged_at": format_utc_iso(c.acknowledged_at) if c.acknowledged_at else None,
                 "blockchain_tx_id": c.blockchain_tx_id,
             }
             for c in custody
@@ -963,7 +968,7 @@ def generate_case_forensic_report(
                 "registered_sha256": v.registered_sha256,
                 "result": v.result,
                 "blockchain_tx_id": v.blockchain_tx_id,
-                "created_at": v.created_at.isoformat(),
+                "created_at": format_utc_iso(v.created_at),
             }
             for v in verifies
         ],
@@ -973,7 +978,7 @@ def generate_case_forensic_report(
         return report_data
 
     if fmt == "pdf":
-        report_id = f"CERT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
+        report_id = f"CERT-{now_utc.strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
         ev_map = {e.id: e for e in ev_items}
         allowed_entities = {case.id, *ev_ids}
         case_audit_events = (
@@ -1002,8 +1007,9 @@ def generate_case_forensic_report(
             report_id=report_id,
             title="CASE FORENSIC AUDIT CERTIFICATE",
             subtitle=f"{case.case_number} - {case.title}",
-            generated_at=report_data["report_generated_at"],
+            generated_at=format_report_timestamp(now_utc, tz, utc_offset_minutes),
             generated_by=f"{current_user.full_name} ({current_user.email})",
+            timezone_label=tz_label,
         )
         builder.add_section(
             PdfSection(
@@ -1044,7 +1050,7 @@ def generate_case_forensic_report(
                     *[
                         [
                             f"Custody [{c.status}]: {ev_map[c.evidence_id].evidence_code if c.evidence_id in ev_map else c.evidence_id} | {c.location}",
-                            f"Purpose: {c.purpose} | Time: {c.created_at.isoformat()} | TX: {c.blockchain_tx_id or 'N/A'}",
+                            f"Purpose: {c.purpose} | Time: {format_report_timestamp(c.created_at, tz, utc_offset_minutes)} | TX: {c.blockchain_tx_id or 'N/A'}",
                         ]
                         for c in custody
                     ],
@@ -1057,7 +1063,7 @@ def generate_case_forensic_report(
                 items=[
                     *[
                         [
-                            f"[ACCESS:{a.action}] {ev_map[a.evidence_id].evidence_code if a.evidence_id in ev_map else a.evidence_id} | Time: {a.created_at.isoformat()}",
+                            f"[ACCESS:{a.action}] {ev_map[a.evidence_id].evidence_code if a.evidence_id in ev_map else a.evidence_id} | Time: {format_report_timestamp(a.created_at, tz, utc_offset_minutes)}",
                             f"IP: {a.ip_address or 'N/A'} | TX: {a.blockchain_tx_id or 'N/A'} ({a.blockchain_mode})",
                         ]
                         for a in case_audit_events[:40]
@@ -1065,7 +1071,7 @@ def generate_case_forensic_report(
                     *[
                         [
                             f"[{s.outcome}] {s.event_type} | Actor: {s.actor_email}",
-                            f"Time: {s.created_at.isoformat()} | TX: {s.blockchain_tx_id or 'N/A'}",
+                            f"Time: {format_report_timestamp(s.created_at, tz, utc_offset_minutes)} | TX: {s.blockchain_tx_id or 'N/A'}",
                         ]
                         for s in case_security_events[:40]
                     ],
@@ -1092,10 +1098,11 @@ def generate_case_forensic_report(
         for e in report_data["evidence_items"]
     )
     ver_rows = "".join(
-        f"<tr><td>{esc(v['created_at'])}</td><td>{esc(v['uploaded_filename'])}</td>"
-        f"<td>{esc(v['result'])}</td><td><code>{esc(v['computed_sha256'])}</code></td></tr>"
-        for v in report_data["verification_logs"]
+        f"<tr><td>{esc(format_report_timestamp(v.created_at, tz, utc_offset_minutes))}</td><td>{esc(v.uploaded_filename)}</td>"
+        f"<td>{esc(v.result)}</td><td><code>{esc(v.computed_sha256)}</code></td></tr>"
+        for v in verifies
     )
+    html_generated = format_report_timestamp(now_utc, tz, utc_offset_minutes)
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Forensic Case Report — {esc(case.case_number)}</title>
 <style>body{{font-family:system-ui,sans-serif;background:#070e1c;color:#e2e8f0;padding:32px;max-width:1080px;margin:auto}}
@@ -1107,7 +1114,7 @@ code{{font-family:monospace;color:#5eead4;word-break:break-all}}</style></head>
 <p><strong>Case:</strong> {esc(case.case_number)} — {esc(case.title)} | <strong>Status:</strong> {esc(case.status)} | <strong>Priority:</strong> {esc(case.priority)}</p>
 <p><strong>Incident:</strong> {esc(case.incident_type)} ({esc(case.incident_location or 'Unspecified')})</p>
 {"<p><strong>Closure Reason:</strong> " + esc(case.closed_reason) + "</p>" if case.closed_reason else ""}
-<p><strong>Generated By:</strong> {esc(current_user.full_name)} ({esc(current_user.email)}) at {esc(report_data['report_generated_at'])}</p>
+<p><strong>Generated By:</strong> {esc(current_user.full_name)} ({esc(current_user.email)}) at {esc(html_generated)} | <strong>Display Timezone:</strong> {esc(tz_label)} (Stored: UTC)</p>
 <h2>Registered Evidence &amp; Derivatives ({len(report_data['evidence_items'])})</h2>
 <table><thead><tr><th>Code</th><th>Gen</th><th>Title</th><th>SHA-256</th><th>Location</th><th>Ledger TX</th></tr></thead>
 <tbody>{ev_rows or '<tr><td colspan="6">None</td></tr>'}</tbody></table>

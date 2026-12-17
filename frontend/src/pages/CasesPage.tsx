@@ -19,7 +19,7 @@ import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError, notifyNotificationsUpdated } from "../lib/api";
-import { formatBytes, formatDateTime } from "../lib/format";
+import { appendTimezoneParams, formatBytes, formatDateTime } from "../lib/format";
 import { canCloseCase, canCreateCase, canDeleteEmptyCase, canEditCase, isAdmin } from "../lib/roles";
 import type { CaseDocument, CaseNote, CaseTimelineEvent, DirectoryUser, ForensicCase } from "../types";
 
@@ -299,7 +299,8 @@ export function CasesPage() {
     setError(null);
     try {
       if (fmt === "html" || fmt === "pdf") {
-        const { blob, filename } = await api.downloadBlob(`/cases/${c.id}/report?fmt=${fmt}`);
+        const qs = appendTimezoneParams(new URLSearchParams({ fmt }));
+        const { blob, filename } = await api.downloadBlob(`/cases/${c.id}/report?${qs.toString()}`);
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;

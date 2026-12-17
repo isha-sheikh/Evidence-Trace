@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, get_current_user, require_roles
 from app.core.permissions import CAN_INITIATE_CUSTODY, CAN_READ_ALL_CASES, ROLE_ADMIN, normalize_role
+from app.core.time_utils import format_utc_iso
 from app.db.models import CustodyEvent, EvidenceItem, User
 from app.db.session import get_db
 from app.schemas.schemas import (
@@ -277,7 +278,7 @@ def export_custody_report(
 ) -> dict:
     events = list_custody_events(evidence_id=evidence_id, status_filter=None, current_user=current_user, db=db)
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": format_utc_iso(datetime.now(timezone.utc)),
         "generated_by": current_user.email,
         "total_events": len(events),
         "events": [e.model_dump(mode="json") for e in events],

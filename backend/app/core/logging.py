@@ -8,6 +8,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from app.core.time_utils import format_utc_iso
+
 
 _SECRET_PATTERN = re.compile(
     r"(bearer\s+[a-zA-Z0-9\-_\.]+|eyJ[a-zA-Z0-9\-_]+\.[a-zA-Z0-9\-_]+\.[a-zA-Z0-9\-_]+|"
@@ -23,7 +25,7 @@ def redact_sensitive(value: str) -> str:
 class RedactingJsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": format_utc_iso(datetime.now(timezone.utc)),
             "level": record.levelname,
             "logger": record.name,
             "message": redact_sensitive(record.getMessage()),

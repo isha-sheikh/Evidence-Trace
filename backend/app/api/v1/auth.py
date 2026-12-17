@@ -52,6 +52,7 @@ from app.schemas.schemas import (
     ResetPasswordRequest,
     UserResponse,
 )
+from app.services.admin_bootstrap import provision_initial_administrator_if_eligible
 from app.services.audit_service import record_security_audit
 from app.services.email_service import EmailDeliveryError, EmailService
 
@@ -187,8 +188,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     logger.info("New user registered: user_id=%s delivery_mode=%s", user.id, delivery.mode)
     msg = (
         "Registration successful. Verification email sent to your inbox. Please verify your email before signing in."
-        if delivery.mode == "smtp"
-        else "Registration successful. Local dev outbox mode is active (no external SMTP configured); use the Verify Email page dev outbox helper to retrieve your token."
+        if delivery.mode in {"brevo", "smtp"}
+        else "Registration successful. Local dev outbox mode is active (no external email provider configured); use the Verify Email page dev outbox helper to retrieve your token."
     )
     return {
         "message": msg,
@@ -198,7 +199,11 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/verify-email", dependencies=[Depends(limit_auth_verify)])
-def verify_email(payload: EmailVerificationRequest, db: Session = Depends(get_db)) -> dict:
+def verify_email(
+    payload: EmailVerificationRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
     token_hash = hash_one_time_token(payload.token.strip())
     record = db.execute(
         select(AuthToken).where(
@@ -231,7 +236,10 @@ def verify_email(payload: EmailVerificationRequest, db: Session = Depends(get_db
 
     user.is_verified = True
     record.used_at = now
+    promoted = provision_initial_administrator_if_eligible(db, user=user, request=request)
     db.commit()
+    if promoted:
+        return {"message": "Email verified successfully. Initial Administrator privileges provisioned; you may now sign in."}
     return {"message": "Email verified successfully. You may now sign in."}
 
 
@@ -285,7 +293,7 @@ def resend_verification(payload: ResendVerificationRequest, db: Session = Depend
 
     msg = (
         "If an unverified account exists for that email, a verification link has been sent."
-        if delivery_mode == "smtp"
+        if delivery_mode in {"brevo", "smtp"}
         else "If an unverified account exists for that email, a verification link was written to the local development outbox."
     )
     return {"message": msg, "delivery_mode": delivery_mode}
@@ -449,6 +457,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email address is not verified yet.")
 
+    provision_initial_administrator_if_eligible(db, user=user, request=request)
     user.role = normalize_role(user.role)
     user.failed_login_attempts = 0
     user.locked_until = None
@@ -533,6 +542,7 @@ def refresh_session(request: Request, response: Response, db: Session = Depends(
         _clear_refresh_cookie(response)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or unavailable.")
 
+    provision_initial_administrator_if_eligible(db, user=user, request=request)
     user.role = normalize_role(user.role)
     new_rt = _issue_refresh_cookie(db, response, user=user, request=request, family_id=rt.family_id)
     rt.revoked_at = now

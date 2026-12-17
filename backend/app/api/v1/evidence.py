@@ -32,6 +32,7 @@ from app.core.permissions import (
 )
 from app.core.rate_limit import limit_upload
 from app.core.security import compute_sha256_bytes
+from app.core.time_utils import describe_timezone_label, format_report_timestamp, format_utc_iso
 from app.db.models import (
     AccessAuditLog,
     CustodyEvent,
@@ -857,6 +858,8 @@ def export_evidence_provenance(
     evidence_id: str,
     request: Request,
     fmt: Literal["json", "pdf"] = Query(default="json"),
+    tz: str | None = Query(default=None),
+    utc_offset_minutes: int | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -939,7 +942,9 @@ def export_evidence_provenance(
     )
     db.commit()
 
-    generated_at = datetime.now(timezone.utc).isoformat()
+    now_utc = datetime.now(timezone.utc)
+    tz_label = describe_timezone_label(tz, utc_offset_minutes, at_instant=now_utc)
+    generated_at_iso = format_utc_iso(now_utc)
     ev_by_id = {n.id: n for n in nodes}
 
     if fmt == "pdf":
@@ -947,8 +952,9 @@ def export_evidence_provenance(
             report_id=report_id,
             title="EVIDENCE PROVENANCE & LINEAGE REPORT",
             subtitle=f"{ev.evidence_code} - {ev.title}",
-            generated_at=generated_at,
+            generated_at=format_report_timestamp(now_utc, tz, utc_offset_minutes),
             generated_by=f"{current_user.full_name} ({current_user.email})",
+            timezone_label=tz_label,
         )
         builder.add_section(
             PdfSection(
@@ -962,7 +968,7 @@ def export_evidence_provenance(
                     ("Original SHA-256", root_node.sha256_hash),
                     ("Original Filename", f"{ev.original_filename} ({ev.file_size_bytes} bytes, {ev.mime_type})"),
                     ("Storage & Custodian", f"{ev.storage_location} | Custodian: {_user_label(ev.current_custodian_id)}"),
-                    ("Registered By", f"{_user_label(ev.registered_by_id)} @ {ev.created_at.isoformat()}"),
+                    ("Registered By", f"{_user_label(ev.registered_by_id)} @ {format_report_timestamp(ev.created_at, tz, utc_offset_minutes)}"),
                     ("Ledger TX Ref", f"{ev.blockchain_tx_id or 'None'} ({ev.blockchain_mode})"),
                 ],
             )
@@ -978,7 +984,7 @@ def export_evidence_provenance(
                 f"{p_code} -> {c_code} | Op: {edge.operation} | Tool: {edge.tool_name} v{edge.tool_version}",
                 f"Parent Hash: {edge.parent_hash}",
                 f"Child Hash:  {edge.child_hash}",
-                f"Analyst: {_user_label(edge.performed_by_id)} | Time: {edge.created_at.isoformat()} | TX: {edge.blockchain_tx_id or 'N/A'}",
+                f"Analyst: {_user_label(edge.performed_by_id)} | Time: {format_report_timestamp(edge.created_at, tz, utc_offset_minutes)} | TX: {edge.blockchain_tx_id or 'N/A'}",
             ])
         if lineage_warnings:
             lineage_items.append(["WARNINGS: " + " ; ".join(lineage_warnings)])
@@ -994,7 +1000,7 @@ def export_evidence_provenance(
             [
                 f"Evidence: {ev_by_id[c.evidence_id].evidence_code if c.evidence_id in ev_by_id else c.evidence_id} | Status: {c.status}",
                 f"Transfer: {_user_label(c.sender_id)} -> {_user_label(c.receiver_id)} | Location: {c.location}",
-                f"Purpose: {c.purpose} | Created: {c.created_at.isoformat()} | TX: {c.blockchain_tx_id or 'N/A'}",
+                f"Purpose: {c.purpose} | Created: {format_report_timestamp(c.created_at, tz, utc_offset_minutes)} | TX: {c.blockchain_tx_id or 'N/A'}",
             ]
             for c in custody
         ]
@@ -1005,7 +1011,7 @@ def export_evidence_provenance(
                 f"Verdict: {v.result} | Artifact: {ev_by_id[v.evidence_id].evidence_code if v.evidence_id in ev_by_id else v.evidence_id} ({v.uploaded_filename})",
                 f"Computed Hash:   {v.computed_sha256}",
                 f"Registered Hash: {v.registered_sha256}",
-                f"Verifier: {_user_label(v.verified_by_id)} | Time: {v.created_at.isoformat()} | TX: {v.blockchain_tx_id or 'N/A'}",
+                f"Verifier: {_user_label(v.verified_by_id)} | Time: {format_report_timestamp(v.created_at, tz, utc_offset_minutes)} | TX: {v.blockchain_tx_id or 'N/A'}",
             ]
             for v in verifications
         ]
@@ -1016,7 +1022,7 @@ def export_evidence_provenance(
         access_items = [
             [
                 f"{a.action} | {ev_by_id[a.evidence_id].evidence_code if a.evidence_id in ev_by_id else a.evidence_id} | Actor: {_user_label(a.user_id)}",
-                f"Time: {a.created_at.isoformat()} | IP: {a.ip_address or 'N/A'} | TX: {a.blockchain_tx_id or 'N/A'} ({a.blockchain_mode})",
+                f"Time: {format_report_timestamp(a.created_at, tz, utc_offset_minutes)} | IP: {a.ip_address or 'N/A'} | TX: {a.blockchain_tx_id or 'N/A'} ({a.blockchain_mode})",
             ]
             for a in access_events[:25]
         ]
@@ -1037,7 +1043,7 @@ def export_evidence_provenance(
 
     return {
         "report_id": report_id,
-        "exported_at": generated_at,
+        "exported_at": generated_at_iso,
         "exported_by": current_user.email,
         "exported_by_name": current_user.full_name,
         "export_audit_tx_id": audit_log.blockchain_tx_id,
@@ -1072,10 +1078,10 @@ def export_evidence_provenance(
                 "location": c.location,
                 "purpose": c.purpose,
                 "status": c.status,
-                "acknowledged_at": c.acknowledged_at.isoformat() if c.acknowledged_at else None,
+                "acknowledged_at": format_utc_iso(c.acknowledged_at) if c.acknowledged_at else None,
                 "blockchain_tx_id": c.blockchain_tx_id,
                 "blockchain_mode": c.blockchain_mode,
-                "created_at": c.created_at.isoformat(),
+                "created_at": format_utc_iso(c.created_at),
             }
             for c in custody
         ],
@@ -1092,7 +1098,7 @@ def export_evidence_provenance(
                 "verified_by_name": _user_label(v.verified_by_id),
                 "blockchain_tx_id": v.blockchain_tx_id,
                 "blockchain_mode": v.blockchain_mode,
-                "created_at": v.created_at.isoformat(),
+                "created_at": format_utc_iso(v.created_at),
             }
             for v in verifications
         ],
@@ -1106,7 +1112,7 @@ def export_evidence_provenance(
                 "ip_address": a.ip_address,
                 "blockchain_tx_id": a.blockchain_tx_id,
                 "blockchain_mode": a.blockchain_mode,
-                "created_at": a.created_at.isoformat(),
+                "created_at": format_utc_iso(a.created_at),
             }
             for a in access_events
         ],

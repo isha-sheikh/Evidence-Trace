@@ -23,10 +23,35 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.time_utils import ensure_utc, utc_now
 from app.db.session import Base
 
 
 JSON_B = JSON().with_variant(JSONB(), "postgresql")
+
+
+class UTCDateTime(TypeDecorator):
+    """Store timezone-aware UTC datetimes in PostgreSQL TIMESTAMPTZ and SQLite, always reading back UTC-aware."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(DateTime(timezone=True))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return ensure_utc(value)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return ensure_utc(value)
 
 
 def pg_enum_str(length: int, name: str, *values: str):
@@ -57,7 +82,7 @@ class StrUUID(TypeDecorator):
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return utc_now()
 
 
 def new_uuid() -> str:
@@ -81,11 +106,11 @@ class User(Base):
     analytics_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     theme_preference: Mapped[str] = mapped_column(String(16), nullable=False, default="dark")
     failed_login_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    tokens_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    tokens_valid_after: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class AuthToken(Base):
@@ -95,9 +120,9 @@ class AuthToken(Base):
     user_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     token_type: Mapped[str] = mapped_column(String(32), nullable=False)  # email_verify | password_reset
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
 class RevokedToken(Base):
@@ -105,8 +130,8 @@ class RevokedToken(Base):
 
     jti: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    revoked_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
 class RefreshToken(Base):
@@ -116,12 +141,12 @@ class RefreshToken(Base):
     user_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     family_id: Mapped[str] = mapped_column(StrUUID, nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     replaced_by_id: Mapped[str | None] = mapped_column(StrUUID, nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
 class ForensicCase(Base):
@@ -135,13 +160,13 @@ class ForensicCase(Base):
     priority: Mapped[str] = mapped_column(String(24), nullable=False, default="MEDIUM")
     incident_type: Mapped[str] = mapped_column(String(100), nullable=False, default="Digital Forensics")
     incident_location: Mapped[str] = mapped_column(String(255), nullable=False, default="")
-    incident_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    incident_date: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     closed_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     closed_by_id: Mapped[str | None] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     owner_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
     owner: Mapped[User] = relationship("User", foreign_keys=[owner_id])
     members: Mapped[list["CaseMember"]] = relationship("CaseMember", back_populates="case", cascade="all, delete-orphan")
@@ -155,7 +180,7 @@ class CaseNote(Base):
     author_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     note_type: Mapped[str] = mapped_column(String(32), nullable=False, default="INVESTIGATION")
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     author: Mapped[User] = relationship("User", foreign_keys=[author_id])
 
@@ -175,7 +200,7 @@ class CaseDocument(Base):
     minio_bucket: Mapped[str] = mapped_column(String(128), nullable=False)
     minio_object_key: Mapped[str] = mapped_column(String(512), nullable=False)
     encryption_iv_b64: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     uploaded_by: Mapped[User] = relationship("User", foreign_keys=[uploaded_by_id])
 
@@ -188,10 +213,10 @@ class CaseMember(Base):
     user_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     case_role: Mapped[str] = mapped_column(String(32), nullable=False, default="Investigator")
     assignment_status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACCEPTED")  # PENDING | ACCEPTED | REJECTED
-    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     response_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     assigned_by: Mapped[str | None] = mapped_column(StrUUID, ForeignKey("users.id"), nullable=True)
-    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    assigned_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     case: Mapped[ForensicCase] = relationship("ForensicCase", back_populates="members")
     user: Mapped[User] = relationship("User", foreign_keys=[user_id])
@@ -225,10 +250,10 @@ class EvidenceItem(Base):
     storage_location: Mapped[str] = mapped_column(String(255), nullable=False, default="Digital Vault")
     legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     legal_hold_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    retention_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retention_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     disposition_status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE")
     disposition_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     archived_by_id: Mapped[str | None] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     custody_status: Mapped[str] = mapped_column(
         pg_enum_str(32, "custody_status_enum", "REGISTERED", "IN_CUSTODY", "PENDING_TRANSFER", "TRANSFERRED", "ARCHIVED"),
@@ -239,7 +264,7 @@ class EvidenceItem(Base):
     registered_by_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     case: Mapped[ForensicCase] = relationship("ForensicCase", foreign_keys=[case_id])
     current_custodian: Mapped[User] = relationship("User", foreign_keys=[current_custodian_id])
@@ -261,7 +286,7 @@ class EvidenceLineage(Base):
     performed_by_id: Mapped[str] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     performed_by: Mapped[User] = relationship("User", foreign_keys=[performed_by_id])
 
@@ -276,11 +301,11 @@ class CustodyEvent(Base):
     location: Mapped[str] = mapped_column(String(255), nullable=False)
     purpose: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
-    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     acknowledgement_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     sender: Mapped[User] = relationship("User", foreign_keys=[sender_id])
     receiver: Mapped[User] = relationship("User", foreign_keys=[receiver_id])
@@ -302,7 +327,7 @@ class AccessAuditLog(Base):
     metadata_json: Mapped[dict] = mapped_column(JSON_B, nullable=False, default=dict)
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     user: Mapped[User] = relationship("User", foreign_keys=[user_id])
 
@@ -323,7 +348,7 @@ class VerificationLog(Base):
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     blockchain_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="simulation")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     verified_by: Mapped[User] = relationship("User", foreign_keys=[verified_by_id])
 
@@ -345,7 +370,7 @@ class BlockchainTransaction(Base):
     mode: Mapped[str] = mapped_column(String(24), nullable=False)  # fabric | simulation
     payload_json: Mapped[dict] = mapped_column(JSON_B, nullable=False)
     signature: Mapped[str] = mapped_column(String(256), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     actor: Mapped[User] = relationship("User", foreign_keys=[actor_id])
 
@@ -359,7 +384,7 @@ class TelemetryEvent(Base):
     event_name: Mapped[str] = mapped_column(String(128), nullable=False)
     route: Mapped[str | None] = mapped_column(String(255), nullable=True)
     metadata_json: Mapped[dict] = mapped_column(JSON_B, nullable=False, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
 class SecurityAuditLog(Base):
@@ -376,7 +401,7 @@ class SecurityAuditLog(Base):
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     details_json: Mapped[dict] = mapped_column(JSON_B, nullable=False, default=dict)
     blockchain_tx_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
 class Notification(Base):
@@ -392,7 +417,7 @@ class Notification(Base):
     source_entity_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
     source_entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
 class ApprovalRequest(Base):
@@ -407,8 +432,8 @@ class ApprovalRequest(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING")  # PENDING | ACCEPTED | REJECTED
     reviewed_by_id: Mapped[str | None] = mapped_column(StrUUID, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     review_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     requested_by: Mapped[User] = relationship("User", foreign_keys=[requested_by_id])
     reviewed_by: Mapped[User | None] = relationship("User", foreign_keys=[reviewed_by_id])
@@ -424,4 +449,4 @@ class EncryptedObject(Base):
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     ciphertext_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)

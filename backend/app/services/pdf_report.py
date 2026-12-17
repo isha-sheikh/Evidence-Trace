@@ -59,12 +59,14 @@ class ForensicPdfBuilder:
         subtitle: str,
         generated_at: str,
         generated_by: str,
+        timezone_label: str = "UTC (UTC+00:00)",
     ) -> None:
         self.report_id = report_id
         self.title = title
         self.subtitle = subtitle
         self.generated_at = generated_at
         self.generated_by = generated_by
+        self.timezone_label = timezone_label
         self._pages: list[list[str]] = []
         self._cur: list[str] = []
         self._y = TOP_Y
@@ -89,18 +91,21 @@ class ForensicPdfBuilder:
             )
             self._y = 712
             # Metadata strip
-            self._cur.append("0.94 0.97 0.99 rg 44 666 524 40 re f")
-            self._cur.append("0.78 0.86 0.92 RG 0.8 w 44 666 524 40 re S")
+            self._cur.append("0.94 0.97 0.99 rg 44 652 524 54 re f")
+            self._cur.append("0.78 0.86 0.92 RG 0.8 w 44 652 524 54 re S")
             self._cur.append(
                 f"0.07 0.12 0.22 rg BT /F2 8.5 Tf 52 693 Td (Report ID: {_pdf_safe_text(self.report_id)}) Tj ET"
             )
             self._cur.append(
-                f"0.07 0.12 0.22 rg BT /F1 8.5 Tf 315 693 Td (Generated (UTC): {_pdf_safe_text(self.generated_at)}) Tj ET"
+                f"0.07 0.12 0.22 rg BT /F1 8.5 Tf 245 693 Td (Generated: {_pdf_safe_text(self.generated_at)}) Tj ET"
             )
             self._cur.append(
                 f"0.20 0.28 0.38 rg BT /F1 8.5 Tf 52 677 Td (Prepared By: {_pdf_safe_text(self.generated_by)}) Tj ET"
             )
-            self._y = 648
+            self._cur.append(
+                f"0.20 0.28 0.38 rg BT /F1 8.5 Tf 52 661 Td (Display Timezone: {_pdf_safe_text(self.timezone_label)} | Stored Records: UTC) Tj ET"
+            )
+            self._y = 636
         else:
             self._cur.append(
                 f"0.40 0.91 0.98 rg BT /F2 9.5 Tf 44 771 Td (EVIDENCETRACE // {_pdf_safe_text(self.title)} [{_pdf_safe_text(self.report_id)}]) Tj ET"

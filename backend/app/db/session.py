@@ -15,9 +15,11 @@ class Base(DeclarativeBase):
 
 
 def _build_engine(database_url: str):
-    connect_args = {}
+    connect_args: dict = {}
     if database_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
+    elif database_url.startswith("postgresql"):
+        connect_args = {"connect_timeout": 5}
     eng = create_engine(
         database_url,
         pool_pre_ping=True,

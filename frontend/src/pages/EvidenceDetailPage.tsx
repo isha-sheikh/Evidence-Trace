@@ -14,7 +14,7 @@ import {
 } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
-import { formatBytes, formatDateTime } from "../lib/format";
+import { appendTimezoneParams, formatBytes, formatDateTime } from "../lib/format";
 import { canDeriveEvidence, canEditEvidenceMeta, canPlaceLegalHold, isAdmin, normalizeRole } from "../lib/roles";
 import type { AccessAuditLog, CustodyEvent, EvidenceItem, EvidenceLabel, LineageGraph, VerificationResult } from "../types";
 
@@ -120,7 +120,8 @@ export function EvidenceDetailPage() {
     setError(null);
     try {
       if (fmt === "pdf") {
-        const { blob, filename } = await api.downloadBlob(`/evidence/${evidence.id}/export?fmt=pdf`);
+        const qs = appendTimezoneParams(new URLSearchParams({ fmt: "pdf" }));
+        const { blob, filename } = await api.downloadBlob(`/evidence/${evidence.id}/export?${qs.toString()}`);
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
@@ -149,7 +150,8 @@ export function EvidenceDetailPage() {
     if (!evidence) return;
     setError(null);
     try {
-      const { blob, filename } = await api.downloadBlob(`/audit/certificate?evidence_id=${evidence.id}`);
+      const qs = appendTimezoneParams(new URLSearchParams({ evidence_id: evidence.id }));
+      const { blob, filename } = await api.downloadBlob(`/audit/certificate?${qs.toString()}`);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import authorized_evidence_ids_stmt, get_current_user
 from app.core.permissions import CAN_READ_ALL_CASES, normalize_role
 from app.core.config import get_settings
+from app.core.time_utils import format_utc_iso
 from app.db.models import (
     AccessAuditLog,
     ApprovalRequest,
@@ -136,7 +137,7 @@ def get_dashboard_summary(
             "user_name": u.full_name if u else None,
             "blockchain_tx_id": log.blockchain_tx_id,
             "blockchain_mode": log.blockchain_mode,
-            "created_at": log.created_at.isoformat(),
+            "created_at": format_utc_iso(log.created_at),
         })
 
     recent_verifies = db.execute(
@@ -154,7 +155,7 @@ def get_dashboard_summary(
             "evidence_code": ev.evidence_code if ev else None,
             "result": v.result,
             "computed_sha256": v.computed_sha256,
-            "created_at": v.created_at.isoformat(),
+            "created_at": format_utc_iso(v.created_at),
         })
 
     if is_privileged:
@@ -188,7 +189,7 @@ def get_dashboard_summary(
             "outcome": s.outcome,
             "actor_email": s.actor_email,
             "entity_type": s.entity_type,
-            "created_at": s.created_at.isoformat(),
+            "created_at": format_utc_iso(s.created_at),
         }
         for s in sec_alerts_rows
     ]

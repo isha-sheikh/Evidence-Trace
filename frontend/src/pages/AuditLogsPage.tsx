@@ -4,7 +4,7 @@ import { Download, FileJson, FileText, Printer, ShieldAlert } from "lucide-react
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge } from "../components/ui/Primitives";
 import { api, ApiError } from "../lib/api";
-import { formatDateTime } from "../lib/format";
+import { appendTimezoneParams, formatDateTime } from "../lib/format";
 import type { AccessAuditLog, EvidenceItem, ForensicCase, SecurityAuditLog } from "../types";
 
 const ACTIONS = ["", "VIEW", "DOWNLOAD", "DERIVE", "TRANSFER", "EXPORT"] as const;
@@ -102,6 +102,7 @@ export function AuditLogsPage() {
       if (evidenceFilter) qs.set("evidence_id", evidenceFilter);
       if (actionFilter) qs.set("action", actionFilter);
       if (outcomeFilter) qs.set("outcome", outcomeFilter);
+      appendTimezoneParams(qs);
       const q = qs.toString() ? `?${qs.toString()}` : "";
       const { blob, filename } = await api.downloadBlob(`/audit/certificate${q}`);
       const url = URL.createObjectURL(blob);

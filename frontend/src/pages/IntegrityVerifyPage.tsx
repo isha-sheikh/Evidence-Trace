@@ -5,7 +5,7 @@ import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, HashPill, LoadingState, ModeBadge, SuccessAlert } from "../components/ui/Primitives";
 import { api, ApiError } from "../lib/api";
 import { trackEvent } from "../lib/analytics";
-import { formatBytes, formatDateTime } from "../lib/format";
+import { appendTimezoneParams, formatBytes, formatDateTime } from "../lib/format";
 import type { EvidenceItem, SecurityAuditLog, TamperSimulationResult, VerificationResult } from "../types";
 
 export function IntegrityVerifyPage() {
@@ -120,7 +120,8 @@ export function IntegrityVerifyPage() {
   const handleDownloadVerificationPdf = async (verificationId: string) => {
     setError(null);
     try {
-      const { blob, filename } = await api.downloadBlob(`/verify/${verificationId}/report?fmt=pdf`);
+      const qs = appendTimezoneParams(new URLSearchParams({ fmt: "pdf" }));
+      const { blob, filename } = await api.downloadBlob(`/verify/${verificationId}/report?${qs.toString()}`);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_authorized_case, get_authorized_evidence, get_current_user, require_roles
 from app.core.config import get_settings
+from app.core.time_utils import format_utc_iso
 from app.core.permissions import (
     CAN_CREATE_APPROVAL_REQUEST,
     CAN_READ_ALL_CASES,
@@ -368,7 +369,7 @@ def get_system_health(
 
     return {
         "status": "healthy" if (db_ok and storage_health.get("healthy") and ledger_check.get("chain_intact")) else "degraded",
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checked_at": format_utc_iso(datetime.now(timezone.utc)),
         "environment": settings.APP_ENV,
         "database": {
             "dialect": db_session.engine.dialect.name,
@@ -393,7 +394,12 @@ def get_system_health(
         },
         "email": {
             "mode": settings.EMAIL_MODE,
-            "smtp_host": settings.SMTP_HOST if settings.EMAIL_MODE == "smtp" else "local_outbox",
+            "provider": (
+                "brevo_https"
+                if settings.EMAIL_MODE == "brevo"
+                else (settings.SMTP_HOST if settings.EMAIL_MODE == "smtp" else "local_outbox")
+            ),
+            "configured": settings.email_configuration_issue() is None,
         },
     }
 
@@ -428,5 +434,6 @@ def get_admin_system_config(
             "jwt_secret": len(settings.JWT_SECRET_KEY) >= 32 and "CHANGE_ME" not in settings.JWT_SECRET_KEY,
             "aes_256_key": "CHANGE_ME" not in settings.AES_256_MASTER_KEY_B64,
             "fabric_hmac_key": "CHANGE_ME" not in settings.FABRIC_LEDGER_SIGNING_KEY,
+            "initial_admin_email": bool(settings.INITIAL_ADMIN_EMAIL.strip()),
         },
     }

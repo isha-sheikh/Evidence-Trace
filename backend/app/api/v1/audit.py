@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_authorized_case, get_authorized_evidence, get_current_user
 from app.core.permissions import CAN_READ_ALL_CASES, normalize_role
+from app.core.time_utils import describe_timezone_label, format_report_timestamp, format_utc_iso
 from app.db.models import (
     AccessAuditLog,
     CaseMember,
@@ -124,7 +125,7 @@ def export_audit_logs(
     writer.writerow(["timestamp", "action", "evidence_code", "user_email", "ip_address", "blockchain_tx_id", "mode"])
     for item in serialized:
         writer.writerow([
-            _csv_safe(item.created_at.isoformat()),
+            _csv_safe(format_utc_iso(item.created_at) or ""),
             _csv_safe(item.action),
             _csv_safe(item.evidence_code or item.evidence_id),
             _csv_safe(item.user_email or item.user_id),
@@ -230,7 +231,7 @@ def export_security_audit_logs(
     writer.writerow(["timestamp", "event_type", "outcome", "actor_email", "entity_type", "entity_id", "ip_address", "blockchain_tx_id"])
     for item in rows:
         writer.writerow([
-            _csv_safe(item.created_at.isoformat()),
+            _csv_safe(format_utc_iso(item.created_at) or ""),
             _csv_safe(item.event_type),
             _csv_safe(item.outcome),
             _csv_safe(item.actor_email),
@@ -253,6 +254,8 @@ def download_forensic_audit_certificate(
     evidence_id: str | None = Query(default=None),
     action: Literal["VIEW", "DOWNLOAD", "DERIVE", "TRANSFER", "EXPORT"] | None = Query(default=None),
     outcome: Literal["SUCCESS", "FAILURE", "DENIED"] | None = Query(default=None),
+    tz: str | None = Query(default=None),
+    utc_offset_minutes: int | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -397,7 +400,9 @@ def download_forensic_audit_certificate(
         return f"{u.full_name} ({u.email})" if u else uid
 
     ev_map = {e.id: e for e in scoped_evidence}
-    generated_at = datetime.now(timezone.utc).isoformat()
+    now_utc = datetime.now(timezone.utc)
+    tz_label = describe_timezone_label(tz, utc_offset_minutes, at_instant=now_utc)
+    generated_at = format_report_timestamp(now_utc, tz, utc_offset_minutes)
     scope_desc = (
         f"Case {scoped_cases[0].case_number}"
         if case_id and scoped_cases
@@ -410,13 +415,15 @@ def download_forensic_audit_certificate(
         subtitle=f"Scope: {scope_desc}",
         generated_at=generated_at,
         generated_by=f"{current_user.full_name} ({current_user.email}) [{normalize_role(current_user.role)}]",
+        timezone_label=tz_label,
     )
 
     case_items = [
         [
             f"{c.case_number} - {c.title} | Status: {c.status} | Priority: {c.priority}",
             f"Incident: {c.incident_type} ({c.incident_location or 'Unspecified'}) | Owner: {_u_label(c.owner_id)}",
-            f"Created: {c.created_at.isoformat()}" + (f" | Closed: {c.closed_reason}" if c.closed_reason else ""),
+            f"Created: {format_report_timestamp(c.created_at, tz, utc_offset_minutes)}"
+            + (f" | Closed: {c.closed_reason}" if c.closed_reason else ""),
         ]
         for c in scoped_cases[:15]
     ]
@@ -427,7 +434,7 @@ def download_forensic_audit_certificate(
             f"{e.evidence_code} (Gen {e.generation}) - {e.title} [{e.evidence_type}]",
             f"SHA-256: {e.sha256_hash}",
             f"File: {e.original_filename} | Custody: {e.custody_status} | Location: {e.storage_location}",
-            f"Registered: {e.created_at.isoformat()} | TX: {e.blockchain_tx_id or 'N/A'} ({e.blockchain_mode})",
+            f"Registered: {format_report_timestamp(e.created_at, tz, utc_offset_minutes)} | TX: {e.blockchain_tx_id or 'N/A'} ({e.blockchain_mode})",
         ]
         for e in scoped_evidence[:35]
     ]
@@ -440,7 +447,7 @@ def download_forensic_audit_certificate(
             f"Op: {ed.operation} | Tool: {ed.tool_name} v{ed.tool_version}",
             f"Parent Hash: {ed.parent_hash}",
             f"Child Hash:  {ed.child_hash}",
-            f"Analyst: {_u_label(ed.performed_by_id)} | Time: {ed.created_at.isoformat()} | TX: {ed.blockchain_tx_id or 'N/A'}",
+            f"Analyst: {_u_label(ed.performed_by_id)} | Time: {format_report_timestamp(ed.created_at, tz, utc_offset_minutes)} | TX: {ed.blockchain_tx_id or 'N/A'}",
         ]
         for ed in edges[:40]
     ]
@@ -450,7 +457,7 @@ def download_forensic_audit_certificate(
         [
             f"{ev_map[cu.evidence_id].evidence_code if cu.evidence_id in ev_map else cu.evidence_id} | {cu.status} | Location: {cu.location}",
             f"Transfer: {_u_label(cu.sender_id)} -> {_u_label(cu.receiver_id)} | Purpose: {cu.purpose}",
-            f"Time: {cu.created_at.isoformat()} | TX: {cu.blockchain_tx_id or 'N/A'} ({cu.blockchain_mode})",
+            f"Time: {format_report_timestamp(cu.created_at, tz, utc_offset_minutes)} | TX: {cu.blockchain_tx_id or 'N/A'} ({cu.blockchain_mode})",
         ]
         for cu in custody_rows[:40]
     ]
@@ -459,7 +466,7 @@ def download_forensic_audit_certificate(
     acc_items = [
         [
             f"[{a.action}] {ev_map[a.evidence_id].evidence_code if a.evidence_id in ev_map else a.evidence_id} | Actor: {_u_label(a.user_id)}",
-            f"Time: {a.created_at.isoformat()} | IP: {a.ip_address or 'N/A'} | TX: {a.blockchain_tx_id or 'N/A'} ({a.blockchain_mode})",
+            f"Time: {format_report_timestamp(a.created_at, tz, utc_offset_minutes)} | IP: {a.ip_address or 'N/A'} | TX: {a.blockchain_tx_id or 'N/A'} ({a.blockchain_mode})",
         ]
         for a in access_rows[:60]
     ]
@@ -468,7 +475,7 @@ def download_forensic_audit_certificate(
     sec_items = [
         [
             f"[{s.outcome}] {s.event_type} | Actor: {s.actor_email} | Entity: {s.entity_type}:{s.entity_id or '-'}",
-            f"Time: {s.created_at.isoformat()} | IP: {s.ip_address or 'N/A'} | TX: {s.blockchain_tx_id or 'N/A'}",
+            f"Time: {format_report_timestamp(s.created_at, tz, utc_offset_minutes)} | IP: {s.ip_address or 'N/A'} | TX: {s.blockchain_tx_id or 'N/A'}",
         ]
         for s in security_rows[:60]
     ]

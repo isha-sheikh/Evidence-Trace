@@ -201,13 +201,20 @@ def test_postgres_persistent_encrypted_blob_storage_roundtrip(client):
 
 
 def test_gmail_smtp_config_validation_and_ssl_465_delivery():
-    from app.services.email_service import EmailService
+    from app.services.email_service import EmailDeliveryError, EmailService
 
-    with pytest.raises(ValueError, match="SMTP_PASSWORD"):
-        Settings(**_valid_prod_kwargs(EMAIL_MODE="smtp", SMTP_HOST="smtp.gmail.com", SMTP_PASSWORD=""))
+    # Missing/invalid SMTP settings must not crash startup (reported safely via email_configuration_issue and send-time error)
+    missing_pw = Settings(**_valid_prod_kwargs(EMAIL_MODE="smtp", SMTP_HOST="smtp.gmail.com", SMTP_PASSWORD=""))
+    assert "SMTP_PASSWORD" in (missing_pw.email_configuration_issue() or "")
+    with patch("app.services.email_service.get_settings", return_value=missing_pw):
+        with pytest.raises(EmailDeliveryError, match="SMTP_PASSWORD"):
+            EmailService().send_email(to_email="u@example.org", subject="Test", body_text="Body")
 
-    with pytest.raises(ValueError, match="SMTP_FROM_EMAIL"):
-        Settings(**_valid_prod_kwargs(EMAIL_MODE="smtp", SMTP_FROM_EMAIL="invalid-sender"))
+    bad_from = Settings(**_valid_prod_kwargs(EMAIL_MODE="smtp", SMTP_FROM_EMAIL="invalid-sender"))
+    assert "SMTP_FROM_EMAIL" in (bad_from.email_configuration_issue() or "")
+    with patch("app.services.email_service.get_settings", return_value=bad_from):
+        with pytest.raises(EmailDeliveryError, match="SMTP_FROM_EMAIL"):
+            EmailService().send_email(to_email="u@example.org", subject="Test", body_text="Body")
 
     ssl_settings = Settings(
         **_valid_prod_kwargs(
@@ -1070,3 +1077,267 @@ def test_gmail_smtp_registration_resend_verify_and_password_reset_flow(client):
             assert expected_fragment in fail_res.json()["detail"]
             assert secret_app_pw not in fail_res.json()["detail"]
             assert all(secret_app_pw not in entry for entry in logged)
+
+
+def test_render_port_binding_nonblocking_lifespan_and_health_resilience():
+    import socket
+    import subprocess
+    import sys
+    import time
+    import httpx
+    from fastapi.testclient import TestClient
+    from app.core.config import get_settings
+    from app.db import session as db_session
+    from app.main import create_app
+
+    # 1. PostgreSQL engine sets bounded connect_timeout=5 so cold DB never hangs startup indefinitely
+    pg_eng = db_session._build_engine("postgresql+psycopg://u:p@localhost:5432/db")
+    try:
+        # Verify _check_database_schema / /health returns 200 even if DB connection fails
+        prod_env = {
+            "APP_ENV": "production",
+            "DATABASE_URL": "postgresql://u:p@localhost:5432/db",
+            "STORAGE_BACKEND": "postgres",
+            "EMAIL_MODE": "smtp",
+            "SMTP_HOST": "smtp.gmail.com",
+            "SMTP_PORT": "587",
+            "SMTP_USE_TLS": "true",
+            "SMTP_USERNAME": "forensics@gmail.com",
+            "SMTP_PASSWORD": "gmail-app-password-token",
+            "SMTP_FROM_EMAIL": "forensics@gmail.com",
+        }
+        with patch.dict(os.environ, prod_env, clear=False):
+            get_settings.cache_clear()
+            app = create_app()
+            with patch.object(db_session.engine, "connect", side_effect=TimeoutError("simulated Neon wake timeout")):
+                t0 = time.monotonic()
+                with TestClient(app) as c:
+                    elapsed = time.monotonic() - t0
+                    assert elapsed < 2.0
+                    h = c.get("/health")
+                    assert h.status_code == 200
+                    body = h.json()
+                    assert body["status"] == "ok"
+                    assert body["database_connected"] is False
+                    assert body["database_schema"] == "unavailable"
+    finally:
+        pg_eng.dispose()
+        get_settings.cache_clear()
+
+    # 2. Verify Dockerfile binds 0.0.0.0:${PORT:-8000} cleanly
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    assert "--host 0.0.0.0" in dockerfile
+    assert "${PORT:-8000}" in dockerfile
+
+    # 3. Boot real Uvicorn subprocess on 0.0.0.0:$PORT and verify /health responds HTTP 200
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        free_port = s.getsockname()[1]
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PORT"] = str(free_port)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(free_port), "--workers", "1"],
+        cwd=str(backend_dir),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        health_body = None
+        for _ in range(40):
+            try:
+                r = httpx.get(f"http://127.0.0.1:{free_port}/health", timeout=1.0)
+                if r.status_code == 200:
+                    health_body = r.json()
+                    break
+            except Exception:
+                time.sleep(0.25)
+        assert health_body is not None, "Uvicorn did not respond on 0.0.0.0:$PORT/health"
+        assert health_body["status"] == "ok"
+        assert health_body["database_connected"] is True
+        assert health_body["database_schema"] == "ready"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def test_brevo_https_email_lifecycle_retries_resilience_and_secret_redaction(client):
+    import re
+    import httpx
+    from fastapi.testclient import TestClient
+    from app.core.config import get_settings
+    from app.db import session as db_session
+    from app.main import create_app
+
+    secret_api_key = "xkeysib-super-secret-brevo-key-never-leak"
+
+    # 1. Missing Brevo credentials in production MUST NOT crash app startup or /health
+    incomplete_env = {
+        "APP_ENV": "production",
+        "DATABASE_URL": "postgresql://u:p@localhost:5432/db",
+        "STORAGE_BACKEND": "postgres",
+        "EMAIL_MODE": "brevo",
+        "BREVO_API_KEY": "",
+        "BREVO_FROM_EMAIL": "",
+    }
+    with patch.dict(os.environ, incomplete_env, clear=False):
+        get_settings.cache_clear()
+        incomplete_app = create_app()
+        with patch.object(db_session.engine, "connect", side_effect=TimeoutError("skip remote connect")):
+            with TestClient(incomplete_app) as c:
+                h = c.get("/health")
+                assert h.status_code == 200
+                assert h.json()["email_mode"] == "brevo"
+                assert h.json()["email_configured"] is False
+    get_settings.cache_clear()
+
+    brevo_settings = Settings(
+        **_valid_prod_kwargs(
+            EMAIL_MODE="brevo",
+            BREVO_API_KEY=secret_api_key,
+            BREVO_FROM_EMAIL="ishasheikh117@gmail.com",
+            BREVO_FROM_NAME="EvidenceTrace",
+            EMAIL_RETRY_ATTEMPTS=2,
+        )
+    )
+    assert brevo_settings.email_configuration_issue() is None
+
+    sent_requests: list[dict] = []
+    call_counter = {"count": 0}
+
+    class FakeBrevoClient:
+        def __init__(self, timeout=15.0):
+            self.timeout = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def post(self, url, json=None, headers=None):
+            call_counter["count"] += 1
+            # Simulate transient 503 on very first register send, succeeding on retry
+            if call_counter["count"] == 1:
+                return httpx.Response(status_code=503, json={"message": "temporary upstream overload"})
+            sent_requests.append({"url": url, "json": json, "headers": headers})
+            return httpx.Response(status_code=201, json={"messageId": f"<msg-{len(sent_requests)}@brevo>"})
+
+    with (
+        patch("app.services.email_service.get_settings", return_value=brevo_settings),
+        patch("app.api.v1.auth.get_settings", return_value=brevo_settings),
+        patch("app.services.email_service.httpx.Client", FakeBrevoClient),
+        patch("app.services.email_service.time.sleep", return_value=None),
+    ):
+        # 2. Registration succeeds via HTTPS port 443 Brevo API after transient 503 retry
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "Brevo.Analyst@Example.Org",
+                "full_name": "Brevo HTTPS Analyst",
+                "organization": "Digital Forensics Lab",
+                "password": "StrongBrevo!2026",
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        assert reg.json()["delivery_mode"] == "brevo"
+        assert len(sent_requests) == 1
+        assert sent_requests[0]["url"] == "https://api.brevo.com/v3/smtp/email"
+        assert sent_requests[0]["headers"]["api-key"] == secret_api_key
+        assert sent_requests[0]["json"]["sender"] == {"name": "EvidenceTrace", "email": "ishasheikh117@gmail.com"}
+        assert sent_requests[0]["json"]["to"] == [{"email": "brevo.analyst@example.org"}]
+
+        m1 = re.search(r"https?://[^\s]+verify-email\?token=([A-Za-z0-9\-_]+)", sent_requests[0]["json"]["textContent"])
+        assert m1 is not None
+        first_token = m1.group(1)
+
+        # 3. Resend verification invalidates old token and verifies account cleanly
+        resend = client.post("/api/v1/auth/resend-verification", json={"email": "brevo.analyst@example.org"})
+        assert resend.status_code == 200
+        assert resend.json()["delivery_mode"] == "brevo"
+        assert len(sent_requests) == 2
+        m2 = re.search(r"https?://[^\s]+verify-email\?token=([A-Za-z0-9\-_]+)", sent_requests[1]["json"]["textContent"])
+        assert m2 is not None
+        second_token = m2.group(1)
+        assert second_token != first_token
+
+        assert client.post("/api/v1/auth/verify-email", json={"token": first_token}).status_code == 400
+        assert client.post("/api/v1/auth/verify-email", json={"token": second_token}).status_code == 200
+
+        # 4. Verified user logs in (case-insensitive) and non-admin RBAC blocks admin endpoints
+        login_res = client.post(
+            "/api/v1/auth/login",
+            json={"email": "BREVO.ANALYST@example.org", "password": "StrongBrevo!2026"},
+        )
+        assert login_res.status_code == 200, login_res.text
+        tok = login_res.json()["access_token"]
+        assert login_res.json()["user"]["role"] == "Forensic Investigator"
+        assert client.get("/api/v1/users", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+
+        # 5. Forgot password -> reset password -> fresh login works
+        forgot = client.post("/api/v1/auth/forgot-password", json={"email": "brevo.analyst@example.org"})
+        assert forgot.status_code == 200
+        assert len(sent_requests) == 3
+        m_reset = re.search(
+            r"https?://[^\s]+reset-password\?token=([A-Za-z0-9\-_]+)",
+            sent_requests[2]["json"]["textContent"],
+        )
+        assert m_reset is not None
+        reset = client.post(
+            "/api/v1/auth/reset-password",
+            json={"token": m_reset.group(1), "new_password": "UpdatedBrevo!2026"},
+        )
+        assert reset.status_code == 200
+        assert (
+            client.post(
+                "/api/v1/auth/login",
+                json={"email": "brevo.analyst@example.org", "password": "UpdatedBrevo!2026"},
+            ).status_code
+            == 200
+        )
+
+    # 6. Brevo 403 / timeout errors redact API key in both HTTP response and logs
+    for behavior in ("403", "timeout"):
+        class ErrBrevoClient:
+            def __init__(self, timeout=15.0):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def post(self, *_args, **_kwargs):
+                if behavior == "timeout":
+                    raise httpx.TimeoutException("connect timed out")
+                return httpx.Response(
+                    status_code=403,
+                    json={"code": "unauthorized", "message": f"Invalid key {secret_api_key}"},
+                )
+
+        logged: list[str] = []
+        with (
+            patch("app.services.email_service.get_settings", return_value=brevo_settings),
+            patch("app.services.email_service.httpx.Client", ErrBrevoClient),
+            patch("app.services.email_service.time.sleep", return_value=None),
+            patch("app.services.email_service.logger.error", side_effect=lambda msg, *a: logged.append(msg % a)),
+        ):
+            fail_res = client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"brevo.{behavior}@example.org",
+                    "full_name": "Error Check",
+                    "organization": "Lab",
+                    "password": "StrongBrevo!2026",
+                },
+            )
+            assert fail_res.status_code == 502
+            assert secret_api_key not in fail_res.json()["detail"]
+            assert all(secret_api_key not in entry for entry in logged)

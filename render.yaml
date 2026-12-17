@@ -2,7 +2,7 @@
 # Simplest safe first deployment:
 #   Vercel Free (Frontend) -> Render Free Docker Web Service (FastAPI)
 #   -> Neon Free PostgreSQL (Metadata + encrypted_objects AES-256-GCM persistent vault)
-#   -> Gmail SMTP STARTTLS (smtp.gmail.com:587 with Google App Password)
+#   -> Brevo Transactional Email API over HTTPS port 443 (works reliably on Render Free)
 # No MinIO or Backblaze B2 setup required for initial launch; switch STORAGE_BACKEND=minio later when scaling.
 
 services:
@@ -41,15 +41,15 @@ services:
       - key: FABRIC_MODE
         value: simulation
       - key: EMAIL_MODE
-        value: smtp
-      - key: SMTP_HOST
-        value: smtp.gmail.com
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USE_TLS
-        value: "true"
-      - key: SMTP_FROM_NAME
+        value: brevo
+      - key: BREVO_FROM_NAME
         value: EvidenceTrace
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_FROM_EMAIL
+        sync: false
+      - key: INITIAL_ADMIN_EMAIL
+        value: ishasheikh117@gmail.com
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
@@ -57,12 +57,6 @@ services:
       - key: AES_256_MASTER_KEY_B64
         sync: false
       - key: FABRIC_LEDGER_SIGNING_KEY
-        sync: false
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_FROM_EMAIL
         sync: false
       - key: ADMIN_BOOTSTRAP_TOKEN
         sync: false

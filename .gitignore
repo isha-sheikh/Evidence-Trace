@@ -40,3 +40,18 @@ backups/
 .env*
 !.env.example
 !.env.production.example
+
+# Local development secrets
+.dev_secrets.local
+**/.dev_secrets.local
+
+# Environment files
+.env.*
+!.env.example
+!.env.production.example
+
+# Evidence and generated storage
+local_vault/
+email_outbox/
+backups/
+uploads/

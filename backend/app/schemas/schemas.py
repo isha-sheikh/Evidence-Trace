@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.permissions import RoleName
+from app.core.time_utils import UTCDatetime
 
 
 class StrictModel(BaseModel):
@@ -76,7 +77,7 @@ class UserResponse(BaseModel):
     onboarding_completed: bool
     analytics_opt_in: bool
     theme_preference: str = "dark"
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class AuthResponse(BaseModel):
@@ -104,7 +105,7 @@ class CaseCreateRequest(StrictModel):
     priority: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "MEDIUM"
     incident_type: str = Field(default="Digital Forensics", min_length=2, max_length=100)
     incident_location: str = Field(default="", max_length=255)
-    incident_date: datetime | None = None
+    incident_date: UTCDatetime | None = None
 
 
 class CaseUpdateRequest(StrictModel):
@@ -114,7 +115,7 @@ class CaseUpdateRequest(StrictModel):
     priority: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] | None = None
     incident_type: str | None = Field(default=None, min_length=2, max_length=100)
     incident_location: str | None = Field(default=None, max_length=255)
-    incident_date: datetime | None = None
+    incident_date: UTCDatetime | None = None
     closed_reason: str | None = Field(default=None, max_length=2000)
 
 
@@ -134,7 +135,7 @@ class CaseNoteResponse(BaseModel):
     author_name: str | None = None
     note_type: str
     content: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class CaseDocumentResponse(BaseModel):
@@ -148,7 +149,7 @@ class CaseDocumentResponse(BaseModel):
     mime_type: str
     file_size_bytes: int
     sha256_hash: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class CaseMemberAssignRequest(StrictModel):
@@ -165,15 +166,15 @@ class CaseResponse(BaseModel):
     priority: str
     incident_type: str = "Digital Forensics"
     incident_location: str = ""
-    incident_date: datetime | None = None
+    incident_date: UTCDatetime | None = None
     closed_reason: str | None = None
-    closed_at: datetime | None = None
+    closed_at: UTCDatetime | None = None
     closed_by_id: str | None = None
     owner_id: str
     owner_name: str | None = None
     evidence_count: int = 0
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDatetime
+    updated_at: UTCDatetime
 
 
 # --- Evidence & Lineage Schemas ---
@@ -187,7 +188,7 @@ class EvidenceUpdateRequest(StrictModel):
 class EvidenceHoldRequest(StrictModel):
     legal_hold: bool
     legal_hold_reason: str = Field(default="", max_length=2000)
-    retention_until: datetime | None = None
+    retention_until: UTCDatetime | None = None
 
 
 class EvidenceDispositionRequest(StrictModel):
@@ -216,10 +217,10 @@ class EvidenceResponse(BaseModel):
     storage_location: str = "Digital Vault"
     legal_hold: bool = False
     legal_hold_reason: str | None = None
-    retention_until: datetime | None = None
+    retention_until: UTCDatetime | None = None
     disposition_status: str = "ACTIVE"
     disposition_notes: str | None = None
-    archived_at: datetime | None = None
+    archived_at: UTCDatetime | None = None
     custody_status: str
     current_custodian_id: str
     current_custodian_name: str | None = None
@@ -227,7 +228,7 @@ class EvidenceResponse(BaseModel):
     registered_by_name: str | None = None
     blockchain_tx_id: str | None
     blockchain_mode: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class LineageEdgeResponse(BaseModel):
@@ -244,7 +245,7 @@ class LineageEdgeResponse(BaseModel):
     performed_by_name: str | None = None
     blockchain_tx_id: str | None
     blockchain_mode: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class LineageGraphResponse(BaseModel):
@@ -280,11 +281,11 @@ class CustodyEventResponse(BaseModel):
     location: str
     purpose: str
     status: str
-    acknowledged_at: datetime | None
+    acknowledged_at: UTCDatetime | None
     acknowledgement_note: str
     blockchain_tx_id: str | None
     blockchain_mode: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 # --- Audit, Verification & Blockchain Schemas ---
@@ -300,7 +301,7 @@ class AccessAuditResponse(BaseModel):
     metadata_json: dict[str, Any]
     blockchain_tx_id: str | None
     blockchain_mode: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class VerificationResponse(BaseModel):
@@ -318,7 +319,7 @@ class VerificationResponse(BaseModel):
     notes: str
     blockchain_tx_id: str | None
     blockchain_mode: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class BlockchainTxResponse(BaseModel):
@@ -337,7 +338,7 @@ class BlockchainTxResponse(BaseModel):
     mode: str
     payload_json: dict[str, Any]
     signature: str
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class TelemetryCreateRequest(StrictModel):
@@ -358,7 +359,7 @@ class SecurityAuditResponse(BaseModel):
     ip_address: str | None
     details_json: dict[str, Any]
     blockchain_tx_id: str | None
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class NotificationResponse(BaseModel):
@@ -370,7 +371,7 @@ class NotificationResponse(BaseModel):
     source_entity_type: str | None = None
     source_entity_id: str | None = None
     is_read: bool
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class ApprovalCreateRequest(StrictModel):
@@ -398,8 +399,8 @@ class ApprovalResponse(BaseModel):
     reviewed_by_id: str | None = None
     reviewed_by_name: str | None = None
     review_note: str
-    reviewed_at: datetime | None = None
-    created_at: datetime
+    reviewed_at: UTCDatetime | None = None
+    created_at: UTCDatetime
 
 
 class CaseAssignmentDecisionRequest(StrictModel):
@@ -417,8 +418,8 @@ class CaseAssignmentResponse(BaseModel):
     assignment_status: str
     assigned_by_id: str | None = None
     assigned_by_name: str | None = None
-    assigned_at: datetime
-    responded_at: datetime | None = None
+    assigned_at: UTCDatetime
+    responded_at: UTCDatetime | None = None
     response_note: str = ""
 
 
@@ -466,4 +467,4 @@ class TamperSimulationResponse(BaseModel):
     notification_created: bool = False
     performed_by_id: str
     performed_by_name: str | None = None
-    created_at: datetime
+    created_at: UTCDatetime

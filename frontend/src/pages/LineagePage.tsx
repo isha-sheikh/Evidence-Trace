@@ -6,7 +6,7 @@ import { LineageGraphCanvas } from "../components/lineage/LineageGraphCanvas";
 import { Badge, Card, EmptyState, ErrorAlert, HashPill, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../lib/api";
-import { formatDateTime } from "../lib/format";
+import { appendTimezoneParams, formatDateTime } from "../lib/format";
 import { canDeriveEvidence } from "../lib/roles";
 import type { EvidenceItem, LineageGraph } from "../types";
 
@@ -82,7 +82,8 @@ export function LineagePage() {
     setError(null);
     try {
       if (fmt === "pdf") {
-        const { blob, filename } = await api.downloadBlob(`/evidence/${target.id}/export?fmt=pdf`);
+        const qs = appendTimezoneParams(new URLSearchParams({ fmt: "pdf" }));
+        const { blob, filename } = await api.downloadBlob(`/evidence/${target.id}/export?${qs.toString()}`);
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;

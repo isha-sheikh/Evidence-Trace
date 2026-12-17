@@ -74,6 +74,7 @@ class Settings(BaseSettings):
             else ""
         )
     )
+    INITIAL_ADMIN_EMAIL: str = ""
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -107,8 +108,13 @@ class Settings(BaseSettings):
         default_factory=lambda: _load_or_create_dev_secret("FABRIC_LEDGER_SIGNING_KEY", lambda: secrets.token_hex(32))
     )
 
-    EMAIL_MODE: Literal["smtp", "outbox"] = "outbox"
+    EMAIL_MODE: Literal["brevo", "smtp", "outbox"] = "outbox"
     EMAIL_OUTBOX_DIR: str = "./email_outbox"
+    EMAIL_RETRY_ATTEMPTS: int = 2
+    BREVO_API_KEY: str = ""
+    BREVO_FROM_EMAIL: str = ""
+    BREVO_FROM_NAME: str = "EvidenceTrace"
+    BREVO_API_URL: str = "https://api.brevo.com/v3/smtp/email"
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 1025
     SMTP_USERNAME: str = ""
@@ -177,6 +183,44 @@ class Settings(BaseSettings):
             raise ValueError("AES_256_MASTER_KEY_B64 must decode to exactly 32 bytes (256 bits).")
         return raw
 
+    def email_configuration_issue(self) -> str | None:
+        """Return a safe description of missing email config, or None when send-ready (never blocks startup)."""
+        if self.EMAIL_MODE == "brevo":
+            missing: list[str] = []
+            api_key = self.BREVO_API_KEY.strip()
+            from_email = self.BREVO_FROM_EMAIL.strip()
+            api_url = self.BREVO_API_URL.strip()
+            if not api_key or "CHANGE_ME" in api_key:
+                missing.append("BREVO_API_KEY")
+            if not from_email or "@" not in from_email or "CHANGE_ME" in from_email:
+                missing.append("BREVO_FROM_EMAIL")
+            if not api_url.startswith("https://"):
+                missing.append("BREVO_API_URL (https:// required)")
+            if missing:
+                return f"Brevo email mode is active but missing valid configuration: {', '.join(missing)}."
+            return None
+
+        if self.EMAIL_MODE == "smtp":
+            missing = []
+            host = self.SMTP_HOST.strip()
+            from_email = self.SMTP_FROM_EMAIL.strip()
+            username = self.SMTP_USERNAME.strip()
+            password = self.SMTP_PASSWORD.strip()
+            if not host or (self.APP_ENV == "production" and host == "localhost"):
+                missing.append("SMTP_HOST")
+            if not from_email or "@" not in from_email or "CHANGE_ME" in from_email:
+                missing.append("SMTP_FROM_EMAIL")
+            if username or host in {"smtp.gmail.com", "smtp.office365.com"}:
+                if not username or "CHANGE_ME" in username:
+                    missing.append("SMTP_USERNAME")
+                if not password or "CHANGE_ME" in password:
+                    missing.append("SMTP_PASSWORD")
+            if missing:
+                return f"SMTP email mode is active but missing valid configuration: {', '.join(missing)}."
+            return None
+
+        return None
+
     @model_validator(mode="after")
     def enforce_production_security(self) -> "Settings":
         # Validate AES key even in dev/test
@@ -202,13 +246,6 @@ class Settings(BaseSettings):
                 raise ValueError("Wildcard CORS origins are forbidden in production.")
             if self.ALLOWED_ORIGIN_REGEX in {".*", "^.*$", "https://.*", "^https://.*$"}:
                 raise ValueError("Overly permissive ALLOWED_ORIGIN_REGEX is forbidden in production.")
-            if self.EMAIL_MODE == "smtp" and (not self.SMTP_HOST or self.SMTP_HOST == "localhost"):
-                raise ValueError("Production SMTP mode requires a valid external SMTP_HOST.")
-            if self.EMAIL_MODE == "smtp" and (not self.SMTP_FROM_EMAIL or "@" not in self.SMTP_FROM_EMAIL):
-                raise ValueError("Production SMTP mode requires a valid SMTP_FROM_EMAIL.")
-            if self.EMAIL_MODE == "smtp" and (not self.SMTP_PASSWORD or "CHANGE_ME" in self.SMTP_PASSWORD):
-                if self.SMTP_USERNAME or self.SMTP_HOST in {"smtp.gmail.com", "smtp.office365.com"}:
-                    raise ValueError("Production SMTP mode requires valid SMTP_USERNAME and SMTP_PASSWORD.")
         return self
 
 

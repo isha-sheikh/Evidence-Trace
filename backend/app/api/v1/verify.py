@@ -17,6 +17,7 @@ from app.api.deps import authorized_evidence_ids_stmt, get_authorized_evidence, 
 from app.core.permissions import CAN_READ_ALL_CASES, ROLE_ADMIN, normalize_role
 from app.core.rate_limit import limit_upload
 from app.core.security import compute_sha256_bytes
+from app.core.time_utils import describe_timezone_label, format_report_timestamp, format_utc_iso
 from app.db.models import EvidenceItem, ForensicCase, User, VerificationLog
 from app.db.session import get_db
 from app.schemas.schemas import TamperSimulationRequest, TamperSimulationResponse, VerificationResponse
@@ -374,6 +375,8 @@ def list_verification_history(
 def get_verification_report(
     verification_id: str,
     fmt: Literal["json", "pdf"] = Query(default="json"),
+    tz: str | None = Query(default=None),
+    utc_offset_minutes: int | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -386,13 +389,16 @@ def get_verification_report(
         return resp.model_dump(mode="json")
 
     case = db.execute(select(ForensicCase).where(ForensicCase.id == ev.case_id)).scalar_one_or_none()
-    report_id = f"VER-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{log.id[:8].upper()}"
+    now_utc = datetime.now(timezone.utc)
+    tz_label = describe_timezone_label(tz, utc_offset_minutes, at_instant=now_utc)
+    report_id = f"VER-{now_utc.strftime('%Y%m%d')}-{log.id[:8].upper()}"
     builder = ForensicPdfBuilder(
         report_id=report_id,
         title="INTEGRITY VERIFICATION CERTIFICATE",
         subtitle=f"{ev.evidence_code} - {resp.verdict_label}",
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=format_report_timestamp(now_utc, tz, utc_offset_minutes),
         generated_by=f"{current_user.full_name} ({current_user.email})",
+        timezone_label=tz_label,
     )
     builder.add_section(
         PdfSection(
@@ -406,7 +412,8 @@ def get_verification_report(
                 ("Computed SHA-256", log.computed_sha256),
                 ("Registered SHA-256", log.registered_sha256),
                 ("Verifier", resp.verified_by_name or log.verified_by_id),
-                ("Verified At (UTC)", log.created_at.isoformat()),
+                ("Verified At", format_report_timestamp(log.created_at, tz, utc_offset_minutes)),
+                ("Verified At (UTC)", format_utc_iso(log.created_at) or "-"),
                 ("Ledger TX Ref", f"{log.blockchain_tx_id or 'None'} ({log.blockchain_mode})"),
                 ("Notes", log.notes or "-"),
             ],

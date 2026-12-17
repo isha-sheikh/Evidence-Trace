@@ -20,6 +20,7 @@ from app.core.permissions import (
 )
 from app.core.rate_limit import limit_auth
 from app.core.security import hash_password
+from app.core.time_utils import format_utc_iso
 from app.db.models import (
     AccessAuditLog,
     ApprovalRequest,
@@ -363,7 +364,7 @@ def _apply_operational_role_assignment(
             "affected_email": target.email,
             "previous_role": previous_role,
             "new_role": requested_role,
-            "timestamp": now.isoformat(),
+            "timestamp": format_utc_iso(now),
         },
     )
     return True, previous_role, requested_role
