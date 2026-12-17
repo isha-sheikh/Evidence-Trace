@@ -1341,3 +1341,30 @@ def test_brevo_https_email_lifecycle_retries_resilience_and_secret_redaction(cli
             assert fail_res.status_code == 502
             assert secret_api_key not in fail_res.json()["detail"]
             assert all(secret_api_key not in entry for entry in logged)
+
+
+def test_aes_master_key_validation_and_railway_settings():
+    from pydantic import ValidationError
+
+    # 1. Placeholder (which stripped of '_' had 29 Base64 chars) fails with explicit AES_256_MASTER_KEY_B64 guidance
+    with pytest.raises(ValidationError, match="AES_256_MASTER_KEY_B64"):
+        Settings(**_valid_prod_kwargs(AES_256_MASTER_KEY_B64="CHANGE_ME_BASE64_32_BYTE_AES256_KEY"))
+
+    # 2. Truncated 29-char string fails clearly instead of raw binascii 29-char exception
+    with pytest.raises(ValidationError, match="AES_256_MASTER_KEY_B64"):
+        Settings(**_valid_prod_kwargs(AES_256_MASTER_KEY_B64="A" * 29))
+
+    # 3. Placeholder or short FABRIC_LEDGER_SIGNING_KEY is rejected in production
+    with pytest.raises(ValidationError, match="FABRIC_LEDGER_SIGNING_KEY"):
+        Settings(**_valid_prod_kwargs(FABRIC_LEDGER_SIGNING_KEY="CHANGE_ME_SIMULATION_HMAC_KEY"))
+
+    # 4. Quoted/whitespace-trimmed and URL-safe/unpadded 32-byte keys decode byte-for-byte identically
+    raw_key = b"\x01\x23\x45\x67\x89\xab\xcd\xef" * 4
+    std_b64 = base64.b64encode(raw_key).decode("ascii")
+    url_unpadded = base64.urlsafe_b64encode(raw_key).decode("ascii").rstrip("=")
+
+    cfg_std = Settings(**_valid_prod_kwargs(AES_256_MASTER_KEY_B64=f'  "{std_b64}"  '))
+    cfg_url = Settings(**_valid_prod_kwargs(AES_256_MASTER_KEY_B64=url_unpadded))
+    assert cfg_std.aes_master_key == raw_key
+    assert cfg_url.aes_master_key == raw_key
+    assert len(cfg_std.aes_master_key) == 32

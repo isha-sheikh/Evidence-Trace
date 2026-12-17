@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import os
 import re
 import secrets
@@ -152,6 +153,14 @@ class Settings(BaseSettings):
             )
         return cleaned
 
+    @field_validator("AES_256_MASTER_KEY_B64", mode="before")
+    @classmethod
+    def normalize_aes_key_b64(cls, v: str) -> str:
+        cleaned = str(v).strip()
+        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+            cleaned = cleaned[1:-1].strip()
+        return cleaned
+
     @field_validator("ALLOWED_ORIGINS")
     @classmethod
     def validate_origins(cls, v: str) -> str:
@@ -178,9 +187,35 @@ class Settings(BaseSettings):
 
     @property
     def aes_master_key(self) -> bytes:
-        raw = base64.b64decode(self.AES_256_MASTER_KEY_B64)
+        cleaned = self.AES_256_MASTER_KEY_B64.strip()
+        if not cleaned or "CHANGE_ME" in cleaned:
+            raise ValueError(
+                "AES_256_MASTER_KEY_B64 is not configured (empty or contains CHANGE_ME placeholder). "
+                "Generate a valid 32-byte key with: "
+                "python -c \"import os, base64; print(base64.b64encode(os.urandom(32)).decode())\""
+            )
+        # Support exact standard Base64 (44 chars) and unpadded/URL-safe 32-byte Base64 variants
+        # while strictly rejecting truncated or non-Base64 strings with clear diagnostics.
+        candidate = cleaned
+        if len(candidate) % 4 in (2, 3) and re.fullmatch(r"[A-Za-z0-9+/_-]+", candidate):
+            candidate = candidate + ("=" * (4 - (len(candidate) % 4)))
+        try:
+            if ("-" in candidate or "_" in candidate) and "+" not in candidate and "/" not in candidate:
+                if not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", candidate):
+                    raise binascii.Error("Unexpected characters in URL-safe Base64 string")
+                raw = base64.urlsafe_b64decode(candidate)
+            else:
+                raw = base64.b64decode(candidate, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(
+                "Invalid AES_256_MASTER_KEY_B64: must be a valid Base64-encoded 32-byte key (44 ASCII characters). "
+                "Generate a valid key with: "
+                "python -c \"import os, base64; print(base64.b64encode(os.urandom(32)).decode())\""
+            ) from exc
         if len(raw) != 32:
-            raise ValueError("AES_256_MASTER_KEY_B64 must decode to exactly 32 bytes (256 bits).")
+            raise ValueError(
+                f"Invalid AES_256_MASTER_KEY_B64: decoded to {len(raw)} bytes, expected exactly 32 bytes (256 bits)."
+            )
         return raw
 
     def email_configuration_issue(self) -> str | None:
@@ -233,7 +268,9 @@ class Settings(BaseSettings):
             if "CHANGE_ME" in self.JWT_SECRET_KEY or len(self.JWT_SECRET_KEY) < 32:
                 raise ValueError("Production requires a strong JWT_SECRET_KEY (>= 32 chars).")
             if "CHANGE_ME" in self.AES_256_MASTER_KEY_B64:
-                raise ValueError("Production requires a real AES_256_MASTER_KEY_B64.")
+                raise ValueError("Production requires a real AES_256_MASTER_KEY_B64 (replace CHANGE_ME placeholder).")
+            if "CHANGE_ME" in self.FABRIC_LEDGER_SIGNING_KEY or len(self.FABRIC_LEDGER_SIGNING_KEY.strip()) < 32:
+                raise ValueError("Production requires a strong FABRIC_LEDGER_SIGNING_KEY (>= 32 chars).")
             if self.DATABASE_URL.startswith("sqlite"):
                 raise ValueError("Production requires PostgreSQL DATABASE_URL.")
             if self.STORAGE_BACKEND not in {"postgres", "minio"}:
