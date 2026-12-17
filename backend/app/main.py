@@ -201,24 +201,28 @@ def create_app() -> FastAPI:
             schema_status = _check_database_schema(db_session.engine)
         except Exception as exc:
             logger.warning("Health DB probe deferred (%s)", type(exc).__name__)
-        storage_box: dict[str, object] = {}
+        if settings.STORAGE_BACKEND == "postgres" and not db_connected:
+            storage_connected = False
+            storage_status = "unavailable"
+        else:
+            storage_box: dict[str, object] = {}
 
-        def _probe_storage() -> None:
-            try:
-                storage_box["res"] = EvidenceStorageService().check_health()
-            except Exception as exc:
-                storage_box["err"] = type(exc).__name__
+            def _probe_storage() -> None:
+                try:
+                    storage_box["res"] = EvidenceStorageService().check_health()
+                except Exception as exc:
+                    storage_box["err"] = type(exc).__name__
 
-        t = threading.Thread(target=_probe_storage, daemon=True)
-        t.start()
-        t.join(timeout=2.0)
-        if t.is_alive():
-            logger.warning("Health storage probe timed out after 2.0s (backend=%s)", settings.STORAGE_BACKEND)
-        elif "err" in storage_box:
-            logger.warning("Health storage probe deferred (%s)", storage_box["err"])
-        elif isinstance(storage_box.get("res"), dict):
-            storage_connected = bool(storage_box["res"].get("healthy"))
-            storage_status = "ready" if storage_connected else "unavailable"
+            t = threading.Thread(target=_probe_storage, daemon=True)
+            t.start()
+            t.join(timeout=2.0)
+            if t.is_alive():
+                logger.warning("Health storage probe timed out after 2.0s (backend=%s)", settings.STORAGE_BACKEND)
+            elif "err" in storage_box:
+                logger.warning("Health storage probe deferred (%s)", storage_box["err"])
+            elif isinstance(storage_box.get("res"), dict):
+                storage_connected = bool(storage_box["res"].get("healthy"))
+                storage_status = "ready" if storage_connected else "unavailable"
         return {
             "status": "ok",
             "service": settings.APP_NAME,

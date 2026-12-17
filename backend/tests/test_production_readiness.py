@@ -1425,9 +1425,13 @@ def test_cors_preflight_origins_and_health_storage_probe():
                 assert prev_opt.status_code == 200
                 assert prev_opt.headers.get("access-control-allow-origin") == "https://evidencetrace-nhzk2fxlo-byte-forge-ba64.vercel.app"
 
-                with patch("app.main.db_session.engine.connect", side_effect=TimeoutError("skip remote connect")):
+                with (
+                    patch("app.main.db_session.engine.connect"),
+                    patch("app.main._check_database_schema", return_value="ready"),
+                ):
                     h = c.get("/health")
                     assert h.status_code == 200
+                    assert h.json()["database_connected"] is True
                     assert h.json()["storage_connected"] is True
                     assert h.json()["storage_status"] == "ready"
 
