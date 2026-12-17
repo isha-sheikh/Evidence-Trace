@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import smtplib
 import ssl
 import time
@@ -25,6 +27,8 @@ class EmailDeliveryResult:
     delivered: bool
     mode: str
     error: str | None = None
+    message_id: str | None = None
+    provider_status: int | None = None
 
 
 class EmailDeliveryError(RuntimeError):
@@ -57,6 +61,7 @@ class EmailService:
             "to": [{"email": to_email}],
             "subject": subject,
             "textContent": body_text,
+            "htmlContent": self._render_html_body(subject=subject, body_text=body_text),
         }
         headers = {
             "accept": "application/json",
@@ -94,8 +99,21 @@ class EmailService:
                 raise last_exc from exc
 
             if 200 <= resp.status_code < 300:
-                logger.info("Email delivered via Brevo HTTPS API (status=%s)", resp.status_code)
-                return EmailDeliveryResult(delivered=True, mode="brevo")
+                msg_id = self._extract_brevo_message_id(resp)
+                recipient_domain = to_email.split("@", 1)[-1].lower() if "@" in to_email else "unknown"
+                logger.info(
+                    "Email delivered via Brevo HTTPS API (status=%s, message_id=%s, recipient_domain=%s, subject=%s)",
+                    resp.status_code,
+                    msg_id or "none",
+                    recipient_domain,
+                    subject,
+                )
+                return EmailDeliveryResult(
+                    delivered=True,
+                    mode="brevo",
+                    message_id=msg_id,
+                    provider_status=resp.status_code,
+                )
 
             safe_provider_detail = self._extract_safe_brevo_error(resp, secret_to_scrub=api_key)
             if resp.status_code in {401, 403}:
@@ -133,6 +151,40 @@ class EmailService:
 
         assert last_exc is not None
         raise last_exc
+
+    @staticmethod
+    def _extract_brevo_message_id(resp: httpx.Response) -> str | None:
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                mid = data.get("messageId") or (data.get("messageIds") or [None])[0]
+                return str(mid)[:160] if mid else None
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
+    def _render_html_body(*, subject: str, body_text: str) -> str:
+        """Render clean escaped HTML alongside plaintext without exposing extra tokens in logs."""
+        escaped_lines: list[str] = []
+        url_re = re.compile(r"(https://[^\s<]+|http://localhost[^\s<]+)")
+        for line in body_text.splitlines():
+            escaped = html.escape(line)
+            linked = url_re.sub(
+                r'<a href="\1" style="color:#172C4B;font-weight:600;word-break:break-all">\1</a>',
+                escaped,
+            )
+            escaped_lines.append(linked or "<br>")
+        body_html = "<br>".join(escaped_lines)
+        return (
+            "<!doctype html><html><body style=\"font-family:Segoe UI,Arial,sans-serif;color:#171717;background:#F6F8FB;padding:20px\">"
+            "<div style=\"max-width:560px;margin:auto;background:#ffffff;border:1px solid #C6D0DB;border-radius:10px;padding:24px\">"
+            f"<h2 style=\"margin-top:0;color:#172C4B\">{html.escape(subject)}</h2>"
+            f"<p style=\"font-size:14px;line-height:1.6;color:#262626\">{body_html}</p>"
+            "<hr style=\"border:none;border-top:1px solid #EAF0F6;margin:20px 0\">"
+            "<p style=\"font-size:12px;color:#555555\">EvidenceTrace Digital Forensics Platform</p>"
+            "</div></body></html>"
+        )
 
     @staticmethod
     def _extract_safe_brevo_error(resp: httpx.Response, *, secret_to_scrub: str) -> str:

@@ -169,6 +169,10 @@ class Settings(BaseSettings):
         "MINIO_ACCESS_KEY",
         "MINIO_SECRET_KEY",
         "INITIAL_ADMIN_EMAIL",
+        "BREVO_API_KEY",
+        "BREVO_FROM_EMAIL",
+        "BREVO_FROM_NAME",
+        "FRONTEND_URL",
         mode="before",
     )
     @classmethod

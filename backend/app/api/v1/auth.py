@@ -185,7 +185,13 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
     db.commit()
-    logger.info("New user registered: user_id=%s delivery_mode=%s", user.id, delivery.mode)
+    logger.info(
+        "New user registered: user_id=%s delivery_mode=%s provider_status=%s message_id=%s",
+        user.id,
+        delivery.mode,
+        delivery.provider_status,
+        delivery.message_id or "none",
+    )
     msg = (
         "Registration successful. Verification email sent to your inbox. Please verify your email before signing in."
         if delivery.mode in {"brevo", "smtp"}
@@ -614,26 +620,48 @@ def logout(
 
 
 @router.post("/forgot-password", dependencies=[Depends(limit_auth_reset)])
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> dict:
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     normalized_email = payload.email.strip().lower()
     user = db.execute(
         select(User).where(func.lower(User.email) == normalized_email, User.is_deleted.is_(False), User.is_active.is_(True))
     ).scalar_one_or_none()
-    if user is not None:
+    if user is None:
+        record_security_audit(
+            db,
+            event_type="PASSWORD_RESET_REQUESTED",
+            actor_email=normalized_email,
+            entity_type="auth",
+            outcome="FAILURE",
+            request=request,
+            details={"reason": "account_not_found_or_inactive"},
+        )
+        db.commit()
+    else:
         settings = get_settings()
+        now = datetime.now(timezone.utc)
+        # Invalidate prior unused reset tokens so the user always uses the latest link
+        db.execute(
+            update(AuthToken)
+            .where(
+                AuthToken.user_id == user.id,
+                AuthToken.token_type == "password_reset",
+                AuthToken.used_at.is_(None),
+            )
+            .values(used_at=now)
+        )
         raw_token, token_hash = generate_one_time_token()
         db.add(
             AuthToken(
                 user_id=user.id,
                 token_type="password_reset",
                 token_hash=token_hash,
-                expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES),
+                expires_at=now + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES),
             )
         )
         db.flush()
         reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={raw_token}"
         try:
-            EmailService().send_email(
+            delivery = EmailService().send_email(
                 to_email=user.email,
                 subject="EvidenceTrace Password Reset",
                 body_text=(
@@ -646,6 +674,21 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
         except EmailDeliveryError as exc:
             db.rollback()
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        record_security_audit(
+            db,
+            event_type="PASSWORD_RESET_REQUESTED",
+            actor_email=user.email,
+            user_id=user.id,
+            entity_type="auth",
+            entity_id=user.id,
+            outcome="SUCCESS",
+            request=request,
+            details={
+                "delivery_mode": delivery.mode,
+                "provider_status": delivery.provider_status,
+                "message_id": delivery.message_id,
+            },
+        )
         db.commit()
     return {"message": "If an account exists for that email, password reset instructions have been sent."}
 

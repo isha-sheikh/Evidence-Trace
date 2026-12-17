@@ -1252,6 +1252,7 @@ def test_brevo_https_email_lifecycle_retries_resilience_and_secret_redaction(cli
         assert sent_requests[0]["headers"]["api-key"] == secret_api_key
         assert sent_requests[0]["json"]["sender"] == {"name": "EvidenceTrace", "email": "ishasheikh117@gmail.com"}
         assert sent_requests[0]["json"]["to"] == [{"email": "brevo.analyst@example.org"}]
+        assert '<a href="https://evidencetrace.vercel.app/verify-email?token=' in sent_requests[0]["json"]["htmlContent"]
 
         m1 = re.search(r"https?://[^\s]+verify-email\?token=([A-Za-z0-9\-_]+)", sent_requests[0]["json"]["textContent"])
         assert m1 is not None
@@ -1280,20 +1281,42 @@ def test_brevo_https_email_lifecycle_retries_resilience_and_secret_redaction(cli
         assert login_res.json()["user"]["role"] == "Forensic Investigator"
         assert client.get("/api/v1/users", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
 
-        # 5. Forgot password -> reset password -> fresh login works
+        # 5. Repeated forgot-password invalidates older token; latest token resets password & logs in
+        forgot1 = client.post("/api/v1/auth/forgot-password", json={"email": "brevo.analyst@example.org"})
+        assert forgot1.status_code == 200
         forgot = client.post("/api/v1/auth/forgot-password", json={"email": "brevo.analyst@example.org"})
         assert forgot.status_code == 200
-        assert len(sent_requests) == 3
-        m_reset = re.search(
+        assert len(sent_requests) == 4
+        m_old_reset = re.search(
             r"https?://[^\s]+reset-password\?token=([A-Za-z0-9\-_]+)",
             sent_requests[2]["json"]["textContent"],
         )
-        assert m_reset is not None
+        m_reset = re.search(
+            r"https?://[^\s]+reset-password\?token=([A-Za-z0-9\-_]+)",
+            sent_requests[3]["json"]["textContent"],
+        )
+        assert m_old_reset is not None and m_reset is not None
+        assert '<a href="https://evidencetrace.vercel.app/reset-password?token=' in sent_requests[3]["json"]["htmlContent"]
+        assert (
+            client.post(
+                "/api/v1/auth/reset-password",
+                json={"token": m_old_reset.group(1), "new_password": "UpdatedBrevo!2026"},
+            ).status_code
+            == 400
+        )
         reset = client.post(
             "/api/v1/auth/reset-password",
             json={"token": m_reset.group(1), "new_password": "UpdatedBrevo!2026"},
         )
         assert reset.status_code == 200
+        # Single-use reset token cannot be reused
+        assert (
+            client.post(
+                "/api/v1/auth/reset-password",
+                json={"token": m_reset.group(1), "new_password": "UpdatedBrevoAgain!2026"},
+            ).status_code
+            == 400
+        )
         assert (
             client.post(
                 "/api/v1/auth/login",
