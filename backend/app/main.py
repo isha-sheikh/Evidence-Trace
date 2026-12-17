@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 import threading
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -91,6 +90,12 @@ async def lifespan(_app: FastAPI):
         logger.warning(
             "RAILWAY_ENVIRONMENT_NAME=production is active while APP_ENV=%s; set APP_ENV=production, ALLOWED_ORIGINS, COOKIE_SAMESITE=none, and EMAIL_MODE in Railway Variables.",
             settings.APP_ENV,
+        )
+    if settings.APP_ENV == "production" and all(
+        o.startswith(("http://localhost", "http://127.0.0.1")) for o in settings.cors_origins
+    ) and not settings.cors_origin_regex:
+        logger.warning(
+            "Production CORS contains localhost origins only; set FRONTEND_URL / ALLOWED_ORIGINS (e.g. https://evidencetrace.vercel.app)."
         )
     logger.info("EvidenceTrace backend initialized (env=%s, fabric_mode=%s, email_mode=%s)", settings.APP_ENV, settings.FABRIC_MODE, settings.EMAIL_MODE)
     yield
@@ -196,13 +201,24 @@ def create_app() -> FastAPI:
             schema_status = _check_database_schema(db_session.engine)
         except Exception as exc:
             logger.warning("Health DB probe deferred (%s)", type(exc).__name__)
-        try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                st = pool.submit(EvidenceStorageService().check_health).result(timeout=2.5)
-            storage_connected = bool(st.get("healthy"))
+        storage_box: dict[str, object] = {}
+
+        def _probe_storage() -> None:
+            try:
+                storage_box["res"] = EvidenceStorageService().check_health()
+            except Exception as exc:
+                storage_box["err"] = type(exc).__name__
+
+        t = threading.Thread(target=_probe_storage, daemon=True)
+        t.start()
+        t.join(timeout=2.0)
+        if t.is_alive():
+            logger.warning("Health storage probe timed out after 2.0s (backend=%s)", settings.STORAGE_BACKEND)
+        elif "err" in storage_box:
+            logger.warning("Health storage probe deferred (%s)", storage_box["err"])
+        elif isinstance(storage_box.get("res"), dict):
+            storage_connected = bool(storage_box["res"].get("healthy"))
             storage_status = "ready" if storage_connected else "unavailable"
-        except (FuturesTimeoutError, Exception) as exc:
-            logger.warning("Health storage probe deferred (%s)", type(exc).__name__)
         return {
             "status": "ok",
             "service": settings.APP_NAME,

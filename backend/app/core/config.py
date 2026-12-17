@@ -19,6 +19,13 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
+def _strip_outer_quotes(value: object) -> str:
+    cleaned = str(value).strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
 def _load_or_create_dev_secret(name: str, generator) -> str:
     """Persist dev-only fallback secrets across local reloads without touching .env or test/prod."""
     if os.environ.get("APP_ENV", "development") != "development":
@@ -147,22 +154,36 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def normalize_database_url(cls, v: str) -> str:
-        url = str(v).strip()
+        url = _strip_outer_quotes(v)
+        if url.lower().startswith("psql "):
+            url = _strip_outer_quotes(url[5:])
         if url.startswith("postgres://"):
             return "postgresql+psycopg://" + url[len("postgres://"):]
         if url.startswith("postgresql://"):
             return "postgresql+psycopg://" + url[len("postgresql://"):]
         return url
 
+    @field_validator(
+        "JWT_SECRET_KEY",
+        "FABRIC_LEDGER_SIGNING_KEY",
+        "MINIO_ACCESS_KEY",
+        "MINIO_SECRET_KEY",
+        "INITIAL_ADMIN_EMAIL",
+        mode="before",
+    )
+    @classmethod
+    def strip_secret_quotes(cls, v: str) -> str:
+        return _strip_outer_quotes(v)
+
     @field_validator("COOKIE_SAMESITE", mode="before")
     @classmethod
     def normalize_cookie_samesite(cls, v: str) -> str:
-        return str(v).strip().lower()
+        return _strip_outer_quotes(v).lower()
 
     @field_validator("MINIO_ENDPOINT")
     @classmethod
     def validate_minio_endpoint(cls, v: str) -> str:
-        cleaned = v.strip().rstrip("/")
+        cleaned = _strip_outer_quotes(v).rstrip("/")
         if cleaned.startswith(("http://", "https://")):
             raise ValueError(
                 "MINIO_ENDPOINT must be host[:port] without http:// or https:// scheme (use MINIO_SECURE instead)."
@@ -172,10 +193,7 @@ class Settings(BaseSettings):
     @field_validator("AES_256_MASTER_KEY_B64", mode="before")
     @classmethod
     def normalize_aes_key_b64(cls, v: str) -> str:
-        cleaned = str(v).strip()
-        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
-            cleaned = cleaned[1:-1].strip()
-        return cleaned
+        return _strip_outer_quotes(v)
 
     @field_validator("ALLOWED_ORIGINS")
     @classmethod
@@ -311,7 +329,10 @@ class Settings(BaseSettings):
                     "Production requires persistent STORAGE_BACKEND ('postgres' or 'minio'). Ephemeral 'local' storage is forbidden."
                 )
             if self.STORAGE_BACKEND == "minio" and (not self.MINIO_ACCESS_KEY or not self.MINIO_SECRET_KEY):
-                raise ValueError("STORAGE_BACKEND=minio requires MINIO_ACCESS_KEY and MINIO_SECRET_KEY.")
+                raise ValueError(
+                    "STORAGE_BACKEND=minio requires MINIO_ACCESS_KEY and MINIO_SECRET_KEY "
+                    "(or set STORAGE_BACKEND=postgres to store encrypted evidence in Neon PostgreSQL encrypted_objects)."
+                )
             if "*" in self.cors_origins:
                 raise ValueError("Wildcard CORS origins are forbidden in production.")
             if self.ALLOWED_ORIGIN_REGEX in {".*", "^.*$", "https://.*", "^https://.*$"}:

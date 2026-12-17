@@ -1430,4 +1430,36 @@ def test_cors_preflight_origins_and_health_storage_probe():
                     assert h.status_code == 200
                     assert h.json()["storage_connected"] is True
                     assert h.json()["storage_status"] == "ready"
+
+        # Hung MinIO/storage probe must NEVER block /health past 2.5s (prevents Railway healthcheck kill loop)
+        import time
+
+        def _slow_storage():
+            time.sleep(6.0)
+            return {"backend": "minio", "healthy": False}
+
+        with (
+            patch("app.main.EvidenceStorageService.check_health", side_effect=_slow_storage),
+            patch("app.main.db_session.engine.connect", side_effect=TimeoutError("skip remote connect")),
+        ):
+            with TestClient(app) as c:
+                t0 = time.monotonic()
+                h = c.get("/health")
+                elapsed = time.monotonic() - t0
+                assert h.status_code == 200
+                assert elapsed < 3.0
+                assert h.json()["storage_connected"] is False
+                assert h.json()["storage_status"] == "unavailable"
     get_settings.cache_clear()
+
+    # Verify outer quotes & Neon 'psql ...' copy-paste normalization in production Settings
+    quoted_cfg = Settings(
+        **_valid_prod_kwargs(
+            DATABASE_URL="psql 'postgresql://u:p@ep-neon.aws.neon.tech/neondb?sslmode=require&channel_binding=require'",
+            JWT_SECRET_KEY=f'"{secrets.token_urlsafe(48)}"',
+            FABRIC_LEDGER_SIGNING_KEY=f"'{secrets.token_hex(32)}'",
+        )
+    )
+    assert quoted_cfg.DATABASE_URL.startswith("postgresql+psycopg://u:p@ep-neon.aws.neon.tech/neondb")
+    assert not quoted_cfg.JWT_SECRET_KEY.startswith('"')
+    assert not quoted_cfg.FABRIC_LEDGER_SIGNING_KEY.startswith("'")

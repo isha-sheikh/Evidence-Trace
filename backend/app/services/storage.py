@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile, status
 from minio import Minio
 from minio.error import S3Error
+import urllib3
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -218,15 +220,24 @@ class EvidenceStorageService:
         self.settings = get_settings()
         self._minio_client: Minio | None = None
 
+    def _build_minio_client(self, *, connect_timeout: float = 3.0, read_timeout: float = 30.0) -> Minio:
+        kwargs: dict = {
+            "access_key": self.settings.MINIO_ACCESS_KEY,
+            "secret_key": self.settings.MINIO_SECRET_KEY,
+            "secure": self.settings.MINIO_SECURE,
+            "region": self.settings.MINIO_REGION.strip() or None,
+        }
+        sig = inspect.signature(Minio.__init__).parameters
+        if "http_client" in sig or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.values()):
+            kwargs["http_client"] = urllib3.PoolManager(
+                timeout=urllib3.Timeout(connect=connect_timeout, read=read_timeout),
+                retries=urllib3.Retry(total=1, backoff_factor=0.2),
+            )
+        return Minio(self.settings.MINIO_ENDPOINT, **kwargs)
+
     def _get_minio(self) -> Minio:
         if self._minio_client is None:
-            self._minio_client = Minio(
-                self.settings.MINIO_ENDPOINT,
-                access_key=self.settings.MINIO_ACCESS_KEY,
-                secret_key=self.settings.MINIO_SECRET_KEY,
-                secure=self.settings.MINIO_SECURE,
-                region=self.settings.MINIO_REGION.strip() or None,
-            )
+            self._minio_client = self._build_minio_client()
         bucket = self.settings.MINIO_BUCKET_NAME
         if not self._minio_client.bucket_exists(bucket):
             self._minio_client.make_bucket(bucket)
@@ -359,7 +370,7 @@ class EvidenceStorageService:
                 return {"backend": "postgres", "healthy": False, "endpoint": "postgresql:encrypted_objects", "error": type(exc).__name__}
         if self.settings.STORAGE_BACKEND == "minio":
             try:
-                client = self._get_minio()
+                client = self._build_minio_client(connect_timeout=2.0, read_timeout=2.0)
                 exists = client.bucket_exists(self.settings.MINIO_BUCKET_NAME)
                 return {"backend": "minio", "healthy": bool(exists), "endpoint": self.settings.MINIO_ENDPOINT}
             except Exception as exc:
