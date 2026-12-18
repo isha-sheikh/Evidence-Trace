@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { KeyRound } from "lucide-react";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, warmBackend } from "../lib/api";
 import { ErrorAlert, SuccessAlert } from "../components/ui/Primitives";
 
 export function ResetPasswordPage() {
@@ -12,6 +12,10 @@ export function ResetPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    void warmBackend();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

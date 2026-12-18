@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ArrowRight, MailCheck, RefreshCw, Terminal } from "lucide-react";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, warmBackend } from "../lib/api";
 import { Badge, ErrorAlert, SuccessAlert } from "../components/ui/Primitives";
 
 interface DevOutboxItem {
@@ -73,6 +73,10 @@ export function VerifyEmailPage() {
     },
     [loadDevOutbox, resendEmail]
   );
+
+  useEffect(() => {
+    void warmBackend();
+  }, []);
 
   useEffect(() => {
     const initial = params.get("token");

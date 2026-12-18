@@ -1,10 +1,13 @@
-import { api } from "./api";
+import { api, getStoredToken } from "./api";
 
 export function trackEvent(
   eventName: string,
   route?: string,
   metadata: Record<string, unknown> = {}
 ): void {
+  if (eventName === "page_view" && !getStoredToken()) {
+    return;
+  }
   api
     .post("/telemetry", {
       category: "analytics",

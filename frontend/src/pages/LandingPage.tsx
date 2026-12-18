@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { warmBackend } from "../lib/api";
 
 const VAULT_ARTIFACTS = [
   {
@@ -130,6 +131,10 @@ const WORKFLOW_STEPS = [
 export function LandingPage() {
   const { user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    void warmBackend();
+  }, []);
   const [activeArtifact, setActiveArtifact] = useState<string>("doc");
   const [activeNodeId, setActiveNodeId] = useState<string>("original");
 

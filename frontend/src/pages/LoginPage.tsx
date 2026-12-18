@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Lock, ShieldEllipsis } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { ApiError, SESSION_EXPIRED_NOTICE_KEY } from "../lib/api";
+import { ApiError, SESSION_EXPIRED_NOTICE_KEY, warmBackend } from "../lib/api";
 import { trackEvent } from "../lib/analytics";
 import { ErrorAlert } from "../components/ui/Primitives";
 
@@ -19,6 +19,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [needsVerify, setNeedsVerify] = useState(false);
+  const [backendWaking, setBackendWaking] = useState(false);
 
   useEffect(() => {
     const notice = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY);
@@ -26,10 +27,23 @@ export function LoginPage() {
       setSessionNotice(notice);
       sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
     }
+    let active = true;
+    const slowTimer = setTimeout(() => {
+      if (active) setBackendWaking(true);
+    }, 1500);
+    void warmBackend().then(() => {
+      clearTimeout(slowTimer);
+      if (active) setBackendWaking(false);
+    });
+    return () => {
+      active = false;
+      clearTimeout(slowTimer);
+    };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
     setNeedsVerify(false);
     if (!email.trim() || !password) {
@@ -72,6 +86,11 @@ export function LoginPage() {
         {sessionNotice && !error && (
           <div className="rounded-lg border border-[#B99A63]/50 bg-[#B99A63]/10 px-3.5 py-2.5 text-xs text-[#171717]">
             {sessionNotice}
+          </div>
+        )}
+        {backendWaking && !error && (
+          <div className="rounded-lg border border-[#9CB6D0] bg-[#EAF0F6] px-3.5 py-2.5 text-xs text-[#171717]">
+            Connecting to the forensic API server (free-tier cold start can take 20–50 seconds)...
           </div>
         )}
         <ErrorAlert message={error} />

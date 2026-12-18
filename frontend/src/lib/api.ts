@@ -12,10 +12,43 @@ export function notifyNotificationsUpdated(): void {
 
 const DEFAULT_GET_TTL_MS = 20_000;
 const MAX_STALE_PEEK_MS = 180_000;
-const DEFAULT_REQUEST_TIMEOUT_MS = 25_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
+const AUTH_REQUEST_TIMEOUT_MS = 70_000;
 const LONG_REQUEST_TIMEOUT_MS = 90_000;
-const REFRESH_TIMEOUT_MS = 15_000;
+const REFRESH_TIMEOUT_MS = 35_000;
 const TRANSIENT_STATUS_CODES = new Set([502, 503, 504]);
+const COLD_START_SAFE_POST_PATHS = new Set([
+  "/auth/login",
+  "/auth/verify-email",
+  "/auth/resend-verification",
+  "/auth/forgot-password",
+]);
+
+let warmInFlight: Promise<boolean> | null = null;
+let lastWarmSuccessAt = 0;
+
+export async function warmBackend(force = false): Promise<boolean> {
+  if (!force && Date.now() - lastWarmSuccessAt < 45_000) {
+    return true;
+  }
+  if (warmInFlight) return warmInFlight;
+  warmInFlight = (async () => {
+    const healthUrl = RAW_API_ORIGIN ? `${RAW_API_ORIGIN}/health` : "/health";
+    try {
+      const res = await fetchWithTimeout(healthUrl, { method: "GET", cache: "no-store" }, AUTH_REQUEST_TIMEOUT_MS);
+      if (res.ok) {
+        lastWarmSuccessAt = Date.now();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      warmInFlight = null;
+    }
+  })();
+  return warmInFlight;
+}
 
 interface CacheEntry<T = unknown> {
   value: T;
@@ -315,7 +348,8 @@ async function fetchWithAuthRetry(
 ): Promise<Response> {
   const method = (options.method || "GET").toUpperCase();
   const isIdempotentGet = method === "GET" || method === "HEAD";
-  const maxTransientAttempts = isIdempotentGet ? 3 : 1;
+  const isSafeGatewayRetryPost = method === "POST" && COLD_START_SAFE_POST_PATHS.has(path);
+  const maxTransientAttempts = isIdempotentGet ? 3 : isSafeGatewayRetryPost ? 2 : 1;
 
   for (let attempt = 0; attempt < maxTransientAttempts; attempt++) {
     if (options.signal?.aborted) {
@@ -350,7 +384,11 @@ async function fetchWithAuthRetry(
         options.signal
       );
     } catch (err) {
-      if (isRequestAborted(err) || attempt >= maxTransientAttempts - 1) {
+      if (
+        isRequestAborted(err) ||
+        attempt >= maxTransientAttempts - 1 ||
+        (isSafeGatewayRetryPost && err instanceof ApiError && err.status === 504)
+      ) {
         throw err;
       }
       await sleep(700 * (attempt + 1), options.signal);
@@ -358,7 +396,10 @@ async function fetchWithAuthRetry(
     }
 
     if (TRANSIENT_STATUS_CODES.has(res.status) && attempt < maxTransientAttempts - 1) {
-      await sleep(700 * (attempt + 1), options.signal);
+      if (isSafeGatewayRetryPost && res.status === 504) {
+        return res;
+      }
+      await sleep((isSafeGatewayRetryPost ? 2000 : 700) * (attempt + 1), options.signal);
       continue;
     }
 
@@ -393,7 +434,14 @@ async function parseErrorResponse(res: Response, fallbackPrefix = "Request faile
 }
 
 async function request<T>(path: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
-  const effectiveTimeout = timeoutMs ?? (options.body instanceof FormData ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS);
+  const isAuthEndpoint = path.startsWith("/auth/");
+  const effectiveTimeout =
+    timeoutMs ??
+    (options.body instanceof FormData
+      ? LONG_REQUEST_TIMEOUT_MS
+      : isAuthEndpoint
+        ? AUTH_REQUEST_TIMEOUT_MS
+        : DEFAULT_REQUEST_TIMEOUT_MS);
   const res = await fetchWithAuthRetry(path, options, true, effectiveTimeout);
   if (!res.ok) {
     throw await parseErrorResponse(res);

@@ -24,7 +24,7 @@ def _build_engine(database_url: str):
             connect_args=connect_args,
         )
     elif database_url.startswith("postgresql"):
-        connect_args = {"connect_timeout": 5}
+        connect_args = {"connect_timeout": 12}
         eng = create_engine(
             database_url,
             pool_pre_ping=True,

@@ -1,7 +1,7 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { KeyRound, Mail, RefreshCw, Terminal } from "lucide-react";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, warmBackend } from "../lib/api";
 import { ErrorAlert, SuccessAlert } from "../components/ui/Primitives";
 
 interface DevOutboxResetItem {
@@ -19,6 +19,10 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [devOutbox, setDevOutbox] = useState<DevOutboxResetItem[] | null>(null);
+
+  useEffect(() => {
+    void warmBackend();
+  }, []);
 
   const loadDevOutbox = useCallback(async (emailFilter: string) => {
     try {
