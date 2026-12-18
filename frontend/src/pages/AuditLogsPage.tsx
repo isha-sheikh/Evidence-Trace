@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Download, FileJson, FileText, Printer, ShieldAlert } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge } from "../components/ui/Primitives";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { appendTimezoneParams, formatDateTime } from "../lib/format";
 import type { AccessAuditLog, EvidenceItem, ForensicCase, SecurityAuditLog } from "../types";
 
@@ -12,59 +12,76 @@ const OUTCOMES = ["", "SUCCESS", "FAILURE", "DENIED"] as const;
 
 export function AuditLogsPage() {
   const [tab, setTab] = useState<"access" | "security">("access");
-  const [logs, setLogs] = useState<AccessAuditLog[]>([]);
-  const [securityLogs, setSecurityLogs] = useState<SecurityAuditLog[]>([]);
-  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
-  const [caseList, setCaseList] = useState<ForensicCase[]>([]);
+  const [logs, setLogs] = useState<AccessAuditLog[]>(() => api.peek<AccessAuditLog[]>("/audit") ?? []);
+  const [securityLogs, setSecurityLogs] = useState<SecurityAuditLog[]>(
+    () => api.peek<SecurityAuditLog[]>("/audit/security") ?? []
+  );
+  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>(() => api.peek<EvidenceItem[]>("/evidence") ?? []);
+  const [caseList, setCaseList] = useState<ForensicCase[]>(() => api.peek<ForensicCase[]>("/cases") ?? []);
   const [actionFilter, setActionFilter] = useState<string>("");
   const [evidenceFilter, setEvidenceFilter] = useState<string>("");
   const [caseFilter, setCaseFilter] = useState<string>("");
   const [outcomeFilter, setOutcomeFilter] = useState<string>("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<AccessAuditLog[]>("/audit"));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     api
-      .get<EvidenceItem[]>("/evidence")
+      .get<EvidenceItem[]>("/evidence", { signal: controller.signal })
       .then(setEvidenceList)
       .catch(() => {
         // non-blocking
       });
     api
-      .get<ForensicCase[]>("/cases")
+      .get<ForensicCase[]>("/cases", { signal: controller.signal })
       .then(setCaseList)
       .catch(() => {
         // non-blocking
       });
+    return () => controller.abort();
   }, []);
 
-  const loadLogs = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const loadLogs = useCallback(async (force = false, signal?: AbortSignal) => {
+    const targetPath = (() => {
       if (tab === "access") {
         const qs = new URLSearchParams();
         if (actionFilter) qs.set("action", actionFilter);
         if (evidenceFilter) qs.set("evidence_id", evidenceFilter);
         const q = qs.toString() ? `?${qs.toString()}` : "";
-        const rows = await api.get<AccessAuditLog[]>(`/audit${q}`);
+        return `/audit${q}`;
+      }
+      const qs = new URLSearchParams();
+      if (outcomeFilter) qs.set("outcome", outcomeFilter);
+      const q = qs.toString() ? `?${qs.toString()}` : "";
+      return `/audit/security${q}`;
+    })();
+    if (force || (tab === "access" ? !api.peek<AccessAuditLog[]>(targetPath) : !api.peek<SecurityAuditLog[]>(targetPath))) {
+      setLoading(true);
+    }
+    setError(null);
+    try {
+      if (tab === "access") {
+        const rows = await api.get<AccessAuditLog[]>(targetPath, { force, signal });
         setLogs(rows);
       } else {
-        const qs = new URLSearchParams();
-        if (outcomeFilter) qs.set("outcome", outcomeFilter);
-        const q = qs.toString() ? `?${qs.toString()}` : "";
-        const rows = await api.get<SecurityAuditLog[]>(`/audit/security${q}`);
+        const rows = await api.get<SecurityAuditLog[]>(targetPath, { force, signal });
         setSecurityLogs(rows);
       }
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load audit logs.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, [tab, actionFilter, evidenceFilter, outcomeFilter]);
 
   useEffect(() => {
-    void loadLogs();
+    const controller = new AbortController();
+    void loadLogs(false, controller.signal);
+    return () => controller.abort();
   }, [loadLogs]);
 
   const handleExport = async (fmt: "csv" | "json") => {
@@ -165,7 +182,7 @@ export function AuditLogsPage() {
         </div>
       }
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => void loadLogs(true)} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2">
@@ -260,7 +277,7 @@ export function AuditLogsPage() {
         </div>
       )}
 
-      {loading ? (
+      {loading && (tab === "access" ? logs.length === 0 : securityLogs.length === 0) ? (
         <LoadingState />
       ) : tab === "access" ? (
         logs.length === 0 ? (

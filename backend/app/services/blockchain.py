@@ -268,12 +268,8 @@ class BlockchainService:
                 broken_blocks.append(tx.block_number)
             expected_prev = tx.payload_hash
 
-        fabric_count = db.execute(
-            select(func.count(BlockchainTransaction.id)).where(BlockchainTransaction.mode == "fabric")
-        ).scalar_one()
-        sim_count = db.execute(
-            select(func.count(BlockchainTransaction.id)).where(BlockchainTransaction.mode == "simulation")
-        ).scalar_one()
+        fabric_count = sum(1 for tx in txs if tx.mode == "fabric")
+        sim_count = len(txs) - fabric_count
 
         return {
             "total_transactions": len(txs),

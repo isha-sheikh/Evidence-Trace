@@ -18,13 +18,27 @@ def _build_engine(database_url: str):
     connect_args: dict = {}
     if database_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
+        eng = create_engine(
+            database_url,
+            pool_pre_ping=True,
+            connect_args=connect_args,
+        )
     elif database_url.startswith("postgresql"):
         connect_args = {"connect_timeout": 5}
-    eng = create_engine(
-        database_url,
-        pool_pre_ping=True,
-        connect_args=connect_args,
-    )
+        eng = create_engine(
+            database_url,
+            pool_pre_ping=True,
+            pool_size=5,
+            max_overflow=10,
+            pool_recycle=240,
+            connect_args=connect_args,
+        )
+    else:
+        eng = create_engine(
+            database_url,
+            pool_pre_ping=True,
+            connect_args=connect_args,
+        )
     if database_url.startswith("sqlite"):
         @event.listens_for(eng, "connect")
         def _set_sqlite_pragma(dbapi_connection, _connection_record):
@@ -95,6 +109,22 @@ def ensure_sqlite_migrations(target_engine) -> None:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"))
 
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_notifications_dedupe_key ON notifications(dedupe_key)"))
+        for idx_sql in (
+            "CREATE INDEX IF NOT EXISTS idx_cases_status_created ON cases(status, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_case_members_user_status ON case_members(user_id, assignment_status)",
+            "CREATE INDEX IF NOT EXISTS idx_evidence_created_at ON evidence_items(created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_evidence_root_gen_created ON evidence_items(root_evidence_id, generation, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_custody_status_created ON custody_events(status, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_custody_receiver_status ON custody_events(receiver_id, status)",
+            "CREATE INDEX IF NOT EXISTS idx_access_audit_created ON access_audit_logs(created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_verify_result_created ON verification_logs(result, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_notif_user_read_created ON notifications(user_id, is_read, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_approvals_status_created ON approval_requests(status, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_approvals_req_by ON approval_requests(requested_by_id, status)",
+            "CREATE INDEX IF NOT EXISTS idx_sec_audit_outcome_created ON security_audit_logs(outcome, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_blockchain_actor ON blockchain_transactions(actor_id)",
+        ):
+            conn.execute(text(idx_sql))
         # Safely map legacy 3-role or older supervisor labels to canonical 4-role model without losing any user accounts
         conn.execute(text("UPDATE users SET role = 'Forensic Investigator' WHERE role = 'Investigator'"))
         conn.execute(
@@ -123,8 +153,13 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def apply_rls_context(db: Session, user_id: str, role: str) -> None:
-    """Bind authenticated user identity to PostgreSQL transaction-local RLS variables."""
+    """Bind authenticated user identity to PostgreSQL transaction-local RLS variables in a single round-trip."""
     dialect = db.bind.dialect.name if db.bind is not None else ""
     if dialect == "postgresql":
-        db.execute(text("SELECT set_config('app.current_user_id', :uid, true)"), {"uid": user_id})
-        db.execute(text("SELECT set_config('app.current_user_role', :urole, true)"), {"urole": role})
+        db.execute(
+            text(
+                "SELECT set_config('app.current_user_id', :uid, true), "
+                "set_config('app.current_user_role', :urole, true)"
+            ),
+            {"uid": user_id, "urole": role},
+        )

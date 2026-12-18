@@ -116,35 +116,64 @@ def mark_all_notifications_read(
 
 
 # --- Approval Workflows ---
-def _approval_to_response(db: Session, a: ApprovalRequest) -> ApprovalResponse:
-    req_u = db.execute(select(User).where(User.id == a.requested_by_id)).scalar_one_or_none()
-    rev_u = db.execute(select(User).where(User.id == a.reviewed_by_id)).scalar_one_or_none() if a.reviewed_by_id else None
-    entity_label: str | None = None
-    if a.entity_type == "case":
-        c = db.execute(select(ForensicCase).where(ForensicCase.id == a.entity_id)).scalar_one_or_none()
-        if c:
-            entity_label = f"{c.case_number} — {c.title}"
-    elif a.entity_type == "evidence":
-        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == a.entity_id)).scalar_one_or_none()
-        if ev:
-            entity_label = f"{ev.evidence_code} — {ev.title}"
-    canonical_status = "ACCEPTED" if a.status == "APPROVED" else a.status
-    return ApprovalResponse(
-        id=a.id,
-        request_type=a.request_type,
-        entity_type=a.entity_type,
-        entity_id=a.entity_id,
-        entity_label=entity_label,
-        requested_by_id=a.requested_by_id,
-        requested_by_name=req_u.full_name if req_u else None,
-        reason=a.reason,
-        status=canonical_status,
-        reviewed_by_id=a.reviewed_by_id,
-        reviewed_by_name=rev_u.full_name if rev_u else None,
-        review_note=a.review_note,
-        reviewed_at=a.reviewed_at,
-        created_at=a.created_at,
+def _approvals_to_responses(db: Session, rows: list[ApprovalRequest]) -> list[ApprovalResponse]:
+    if not rows:
+        return []
+    user_ids = {a.requested_by_id for a in rows} | {a.reviewed_by_id for a in rows if a.reviewed_by_id}
+    case_ids = {a.entity_id for a in rows if a.entity_type == "case"}
+    ev_ids = {a.entity_id for a in rows if a.entity_type == "evidence"}
+    users_by_id = (
+        {u.id: u for u in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()}
+        if user_ids
+        else {}
     )
+    cases_by_id = (
+        {c.id: c for c in db.execute(select(ForensicCase).where(ForensicCase.id.in_(case_ids))).scalars().all()}
+        if case_ids
+        else {}
+    )
+    ev_by_id = (
+        {ev.id: ev for ev in db.execute(select(EvidenceItem).where(EvidenceItem.id.in_(ev_ids))).scalars().all()}
+        if ev_ids
+        else {}
+    )
+    out: list[ApprovalResponse] = []
+    for a in rows:
+        req_u = users_by_id.get(a.requested_by_id)
+        rev_u = users_by_id.get(a.reviewed_by_id) if a.reviewed_by_id else None
+        entity_label: str | None = None
+        if a.entity_type == "case":
+            c = cases_by_id.get(a.entity_id)
+            if c:
+                entity_label = f"{c.case_number} — {c.title}"
+        elif a.entity_type == "evidence":
+            ev = ev_by_id.get(a.entity_id)
+            if ev:
+                entity_label = f"{ev.evidence_code} — {ev.title}"
+        canonical_status = "ACCEPTED" if a.status == "APPROVED" else a.status
+        out.append(
+            ApprovalResponse(
+                id=a.id,
+                request_type=a.request_type,
+                entity_type=a.entity_type,
+                entity_id=a.entity_id,
+                entity_label=entity_label,
+                requested_by_id=a.requested_by_id,
+                requested_by_name=req_u.full_name if req_u else None,
+                reason=a.reason,
+                status=canonical_status,
+                reviewed_by_id=a.reviewed_by_id,
+                reviewed_by_name=rev_u.full_name if rev_u else None,
+                review_note=a.review_note,
+                reviewed_at=a.reviewed_at,
+                created_at=a.created_at,
+            )
+        )
+    return out
+
+
+def _approval_to_response(db: Session, a: ApprovalRequest) -> ApprovalResponse:
+    return _approvals_to_responses(db, [a])[0]
 
 
 @router.get("/approvals", response_model=list[ApprovalResponse])
@@ -156,7 +185,7 @@ def list_approvals(
     if normalize_role(current_user.role) not in CAN_READ_ALL_CASES:
         stmt = stmt.where(ApprovalRequest.requested_by_id == current_user.id)
     rows = db.execute(stmt.order_by(ApprovalRequest.created_at.desc()).limit(100)).scalars().all()
-    return [_approval_to_response(db, a) for a in rows]
+    return _approvals_to_responses(db, rows)
 
 
 @router.post("/approvals", response_model=ApprovalResponse, status_code=status.HTTP_201_CREATED)
@@ -362,7 +391,7 @@ def get_system_health(
     except Exception:
         db_ok = False
 
-    storage_health = EvidenceStorageService().check_health()
+    storage_health = EvidenceStorageService().check_health(db=db if db_ok else None)
     ledger_check = BlockchainService.verify_ledger_chain(db)
     fabric_probe = BlockchainService().probe_fabric_gateway()
     user_count = db.execute(select(func.count(User.id)).where(User.is_deleted.is_(False))).scalar_one()

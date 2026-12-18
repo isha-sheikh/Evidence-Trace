@@ -13,7 +13,7 @@ import {
   SuccessAlert,
 } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { appendTimezoneParams, formatBytes, formatDateTime } from "../lib/format";
 import { canDeriveEvidence, canEditEvidenceMeta, canPlaceLegalHold, isAdmin, normalizeRole } from "../lib/roles";
 import type { AccessAuditLog, CustodyEvent, EvidenceItem, EvidenceLabel, LineageGraph, VerificationResult } from "../types";
@@ -58,18 +58,18 @@ export function EvidenceDetailPage() {
   const [dispositionStatus, setDispositionStatus] = useState<"ACTIVE" | "ARCHIVED" | "DISPOSED">("ARCHIVED");
   const [dispositionNotes, setDispositionNotes] = useState("");
 
-  const loadAll = useCallback(async (evidenceId: string) => {
+  const loadAll = useCallback(async (evidenceId: string, force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
       // Load evidence first so the newly generated VIEW access audit appears immediately below
-      const ev = await api.get<EvidenceItem>(`/evidence/${evidenceId}`);
+      const ev = await api.get<EvidenceItem>(`/evidence/${evidenceId}`, { force: true, signal });
       const [cust, aud, ver, lbl, lin] = await Promise.all([
-        api.get<CustodyEvent[]>(`/custody?evidence_id=${evidenceId}`),
-        api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidenceId}`),
-        api.get<VerificationResult[]>(`/verify/history?evidence_id=${evidenceId}`),
-        api.get<EvidenceLabel>(`/evidence/${evidenceId}/label`),
-        api.get<LineageGraph>(`/evidence/${evidenceId}/lineage`).catch(() => null),
+        api.get<CustodyEvent[]>(`/custody?evidence_id=${evidenceId}`, { force, signal }),
+        api.get<AccessAuditLog[]>(`/audit?evidence_id=${evidenceId}`, { force: true, signal }),
+        api.get<VerificationResult[]>(`/verify/history?evidence_id=${evidenceId}`, { force, signal }),
+        api.get<EvidenceLabel>(`/evidence/${evidenceId}/label`, { ttlMs: 120_000, force, signal }),
+        api.get<LineageGraph>(`/evidence/${evidenceId}/lineage`, { force, signal }).catch(() => null),
       ]);
       setEvidence(ev);
       setCustody(cust);
@@ -82,9 +82,12 @@ export function EvidenceDetailPage() {
       setEditDescription(ev.description || "");
       setEditLocation(ev.storage_location || "Digital Vault");
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load evidence details.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -93,7 +96,9 @@ export function EvidenceDetailPage() {
     setCreatedChild(null);
     setShowRevise(false);
     setShowDerive(false);
-    void loadAll(id);
+    const controller = new AbortController();
+    void loadAll(id, false, controller.signal);
+    return () => controller.abort();
   }, [id, loadAll]);
 
   const handleDownload = async () => {
@@ -335,7 +340,7 @@ export function EvidenceDetailPage() {
         )
       }
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => { if (id) void loadAll(id, true); }} />
       <SuccessAlert message={success} />
 
       {createdChild && (

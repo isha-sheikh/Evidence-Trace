@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -17,24 +17,44 @@ import { AppShell } from "../components/layout/AppShell";
 import { OnboardingBanner } from "../components/onboarding/OnboardingBanner";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { canRegisterEvidence } from "../lib/roles";
 import { formatDateTime } from "../lib/format";
 import type { DashboardSummary } from "../types";
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const [data, setData] = useState<DashboardSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DashboardSummary | null>(() => api.peek<DashboardSummary>("/dashboard/summary") ?? null);
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<DashboardSummary>("/dashboard/summary"));
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadSummary = useCallback((force = false, signal?: AbortSignal) => {
+    const cached = !force ? api.peek<DashboardSummary>("/dashboard/summary") : undefined;
+    if (!cached) {
+      setLoading(true);
+    }
+    setError(null);
     api
-      .get<DashboardSummary>("/dashboard/summary")
-      .then(setData)
-      .catch((err) => setError(err instanceof ApiError ? err.detail : "Failed to load dashboard summary."))
-      .finally(() => setLoading(false));
+      .get<DashboardSummary>("/dashboard/summary", { force, signal })
+      .then((fresh) => {
+        setData(fresh);
+      })
+      .catch((err) => {
+        if (isRequestAborted(err)) return;
+        setError(err instanceof ApiError ? err.detail : "Failed to load dashboard summary.");
+      })
+      .finally(() => {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      });
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadSummary(false, controller.signal);
+    return () => controller.abort();
+  }, [loadSummary]);
 
   const kpis = data
     ? [
@@ -101,8 +121,8 @@ export function DashboardPage() {
       }
     >
       <OnboardingBanner />
-      <ErrorAlert message={error} />
-      {loading && <LoadingState />}
+      <ErrorAlert message={error} onRetry={() => loadSummary(true)} />
+      {loading && !data && <LoadingState />}
 
       {data && (
         <>

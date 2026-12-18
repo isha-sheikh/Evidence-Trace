@@ -98,15 +98,26 @@ export function EmptyState({
   );
 }
 
-export function ErrorAlert({ message }: { message: string | null }) {
+export function ErrorAlert({ message, onRetry }: { message: string | null; onRetry?: () => void }) {
   if (!message) return null;
   return (
     <div
       role="alert"
-      className="flex items-start gap-2.5 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-100"
+      className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-100"
     >
-      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-300" />
-      <span>{message}</span>
+      <div className="flex items-start gap-2.5">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-300" />
+        <span>{message}</span>
+      </div>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="cursor-pointer rounded-md border border-rose-400/70 bg-white px-2.5 py-1 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-400/50 dark:bg-rose-900/50 dark:text-rose-100 dark:hover:bg-rose-900"
+        >
+          Retry
+        </button>
+      )}
     </div>
   );
 }

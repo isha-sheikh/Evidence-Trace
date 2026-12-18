@@ -167,6 +167,7 @@ def test_postgres_migration_order_and_rls_policy_fix():
         "006_phase4_theme_preference.sql",
         "007_canonical_senior_investigator_role.sql",
         "008_encrypted_objects_table.sql",
+        "009_performance_indexes.sql",
     ]
     assert apply_migrations("", dry_run=True) == names
 

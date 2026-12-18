@@ -10,6 +10,97 @@ export function notifyNotificationsUpdated(): void {
   window.dispatchEvent(new CustomEvent(NOTIFICATIONS_UPDATED_EVENT));
 }
 
+const DEFAULT_GET_TTL_MS = 20_000;
+const MAX_STALE_PEEK_MS = 180_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 25_000;
+const LONG_REQUEST_TIMEOUT_MS = 90_000;
+const REFRESH_TIMEOUT_MS = 15_000;
+const TRANSIENT_STATUS_CODES = new Set([502, 503, 504]);
+
+interface CacheEntry<T = unknown> {
+  value: T;
+  headers?: Headers;
+  storedAt: number;
+}
+
+const responseCache = new Map<string, CacheEntry>();
+const inFlightGets = new Map<string, Promise<{ data: unknown; headers: Headers }>>();
+
+function parseJwtClaims(token: string): { sub?: string; role?: string; exp?: number } | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    return JSON.parse(atob(padded)) as { sub?: string; role?: string; exp?: number };
+  } catch {
+    return null;
+  }
+}
+
+function getCacheScope(): string {
+  const token = getStoredToken();
+  if (!token) return "anon";
+  const claims = parseJwtClaims(token);
+  if (!claims?.sub) return "anon";
+  return `${claims.sub}:${claims.role || ""}`;
+}
+
+function scopedCacheKey(path: string): string {
+  return `${getCacheScope()}::${path}`;
+}
+
+export function clearApiCache(prefixes?: string[]): void {
+  if (!prefixes || prefixes.length === 0) {
+    responseCache.clear();
+    return;
+  }
+  const scopePrefix = `${getCacheScope()}::`;
+  for (const key of Array.from(responseCache.keys())) {
+    const path = key.startsWith(scopePrefix) ? key.slice(scopePrefix.length) : key.split("::")[1] || "";
+    if (prefixes.some((p) => path.startsWith(p))) {
+      responseCache.delete(key);
+    }
+  }
+}
+
+function invalidateCacheForMutation(path: string): void {
+  if (path.startsWith("/telemetry") || path.startsWith("/auth/logout")) return;
+  if (path.startsWith("/notifications")) {
+    clearApiCache(["/notifications", "/dashboard"]);
+    return;
+  }
+  if (path.startsWith("/cases")) {
+    clearApiCache(["/cases", "/dashboard", "/evidence", "/approvals", "/notifications", "/audit"]);
+    return;
+  }
+  if (path.startsWith("/evidence")) {
+    clearApiCache(["/evidence", "/cases", "/dashboard", "/custody", "/verify", "/audit", "/blockchain"]);
+    return;
+  }
+  if (path.startsWith("/custody")) {
+    clearApiCache(["/custody", "/evidence", "/dashboard", "/notifications", "/audit", "/blockchain"]);
+    return;
+  }
+  if (path.startsWith("/verify")) {
+    clearApiCache(["/verify", "/dashboard", "/notifications", "/audit", "/blockchain"]);
+    return;
+  }
+  if (path.startsWith("/approvals")) {
+    clearApiCache(["/approvals", "/cases", "/evidence", "/dashboard", "/notifications", "/users/admin"]);
+    return;
+  }
+  if (path.startsWith("/users")) {
+    clearApiCache(["/users", "/cases", "/dashboard", "/audit"]);
+    return;
+  }
+  clearApiCache();
+}
+
+export function isRequestAborted(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
@@ -48,24 +139,24 @@ export function setStoredToken(token: string | null): void {
   if (!token) {
     sessionStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(TOKEN_KEY);
+    responseCache.clear();
   } else {
+    const prev = getStoredToken();
     sessionStorage.setItem(TOKEN_KEY, token);
+    if (prev !== token) {
+      const prevClaims = prev ? parseJwtClaims(prev) : null;
+      const nextClaims = parseJwtClaims(token);
+      if (prevClaims?.sub !== nextClaims?.sub || prevClaims?.role !== nextClaims?.role) {
+        responseCache.clear();
+      }
+    }
     setSessionHint(true);
   }
 }
 
 function parseJwtExpMs(token: string): number | null {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-    const json = atob(padded);
-    const payload = JSON.parse(json) as { exp?: number };
-    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
-  } catch {
-    return null;
-  }
+  const payload = parseJwtClaims(token);
+  return payload && typeof payload.exp === "number" ? payload.exp * 1000 : null;
 }
 
 function isTokenExpiringSoon(token: string, bufferMs = 45_000): boolean {
@@ -95,6 +186,67 @@ export function broadcastLogout(): void {
   authChannel?.postMessage({ type: "logged_out" });
 }
 
+export interface ApiGetOptions {
+  ttlMs?: number;
+  force?: boolean;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException("Aborted", "AbortError"));
+      },
+      { once: true }
+    );
+  });
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  callerSignal?: AbortSignal | null
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (timedOut && !callerSignal?.aborted) {
+      throw new ApiError(504, "Server took too long to respond (backend may be waking up). Please retry.");
+    }
+    if (callerSignal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    throw new ApiError(0, "Unable to reach the backend server. Please check your connection and retry.");
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", onCallerAbort);
+  }
+}
+
 export async function refreshAccessToken(): Promise<string | null> {
   if (activeRefreshPromise) return activeRefreshPromise;
   activeRefreshPromise = (async () => {
@@ -105,10 +257,14 @@ export async function refreshAccessToken(): Promise<string | null> {
         return current;
       }
       try {
-        const res = await fetch(`${API_BASE}/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-        });
+        const res = await fetchWithTimeout(
+          `${API_BASE}/auth/refresh`,
+          {
+            method: "POST",
+            credentials: "include",
+          },
+          REFRESH_TIMEOUT_MS
+        );
         if (!res.ok) {
           setStoredToken(null);
           setSessionHint(false);
@@ -151,79 +307,187 @@ const SKIP_REFRESH_PATHS = new Set([
   "/auth/reset-password",
 ]);
 
-async function fetchWithAuthRetry(path: string, options: RequestInit, allowRetry = true): Promise<Response> {
-  let token = getStoredToken();
-  // Proactively refresh expiring/expired access token before hitting protected API
-  if (token && allowRetry && !SKIP_REFRESH_PATHS.has(path) && isTokenExpiringSoon(token)) {
-    const refreshed = await refreshAccessToken();
-    token = refreshed || getStoredToken();
-  }
+async function fetchWithAuthRetry(
+  path: string,
+  options: RequestInit,
+  allowRetry = true,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS
+): Promise<Response> {
+  const method = (options.method || "GET").toUpperCase();
+  const isIdempotentGet = method === "GET" || method === "HEAD";
+  const maxTransientAttempts = isIdempotentGet ? 3 : 1;
 
-  const headers = new Headers(options.headers || {});
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-  if (!(options.body instanceof FormData) && options.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: "include",
-    headers,
-  });
-
-  if (res.status === 401 && allowRetry && !SKIP_REFRESH_PATHS.has(path)) {
-    const newToken = await refreshAccessToken();
-    if (newToken) {
-      return fetchWithAuthRetry(path, options, false);
+  for (let attempt = 0; attempt < maxTransientAttempts; attempt++) {
+    if (options.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
     }
-    setStoredToken(null);
-    sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, "Your session expired or became invalid. Please sign in again.");
-    window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+
+    let token = getStoredToken();
+    // Proactively refresh expiring/expired access token before hitting protected API
+    if (token && allowRetry && !SKIP_REFRESH_PATHS.has(path) && isTokenExpiringSoon(token)) {
+      const refreshed = await refreshAccessToken();
+      token = refreshed || getStoredToken();
+    }
+
+    const headers = new Headers(options.headers || {});
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    if (!(options.body instanceof FormData) && options.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        `${API_BASE}${path}`,
+        {
+          ...options,
+          credentials: "include",
+          headers,
+        },
+        timeoutMs,
+        options.signal
+      );
+    } catch (err) {
+      if (isRequestAborted(err) || attempt >= maxTransientAttempts - 1) {
+        throw err;
+      }
+      await sleep(700 * (attempt + 1), options.signal);
+      continue;
+    }
+
+    if (TRANSIENT_STATUS_CODES.has(res.status) && attempt < maxTransientAttempts - 1) {
+      await sleep(700 * (attempt + 1), options.signal);
+      continue;
+    }
+
+    if (res.status === 401 && allowRetry && !SKIP_REFRESH_PATHS.has(path)) {
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        return fetchWithAuthRetry(path, options, false, timeoutMs);
+      }
+      setStoredToken(null);
+      sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, "Your session expired or became invalid. Please sign in again.");
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+    }
+    return res;
   }
-  return res;
+
+  throw new ApiError(504, "Request timed out. Please retry.");
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetchWithAuthRetry(path, options, true);
-
-  if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
-    try {
-      const data = await res.json();
-      if (typeof data.detail === "string") {
-        detail = data.detail;
-      } else if (Array.isArray(data.detail) && data.detail[0]?.msg) {
-        detail = data.detail.map((d: { msg: string }) => d.msg).join("; ");
-      }
-    } catch {
-      // ignore non-JSON error
+async function parseErrorResponse(res: Response, fallbackPrefix = "Request failed"): Promise<ApiError> {
+  let detail = `${fallbackPrefix} (${res.status})`;
+  try {
+    const data = await res.json();
+    if (typeof data.detail === "string") {
+      detail = data.detail;
+    } else if (Array.isArray(data.detail) && data.detail[0]?.msg) {
+      detail = data.detail.map((d: { msg: string }) => d.msg).join("; ");
     }
-    throw new ApiError(res.status, detail);
+  } catch {
+    // ignore non-JSON error
   }
+  return new ApiError(res.status, detail);
+}
 
+async function request<T>(path: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
+  const effectiveTimeout = timeoutMs ?? (options.body instanceof FormData ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS);
+  const res = await fetchWithAuthRetry(path, options, true, effectiveTimeout);
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+  if ((options.method || "GET").toUpperCase() !== "GET") {
+    invalidateCacheForMutation(path);
+  }
   if (res.status === 204) {
     return undefined as T;
   }
   return (await res.json()) as T;
 }
 
-export const api = {
-  get: <T>(path: string) => request<T>(path, { method: "GET" }),
-  getWithHeaders: async <T>(path: string): Promise<{ data: T; headers: Headers }> => {
-    const res = await fetchWithAuthRetry(path, { method: "GET" }, true);
-    if (!res.ok) {
-      let detail = `Request failed (${res.status})`;
-      try {
-        const d = await res.json();
-        detail = d.detail || detail;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(res.status, detail);
+async function fetchGetAndCache<T>(path: string, opts?: ApiGetOptions): Promise<{ data: T; headers: Headers }> {
+  const ttlMs = opts?.ttlMs ?? DEFAULT_GET_TTL_MS;
+  const key = scopedCacheKey(path);
+  const cached = responseCache.get(key) as CacheEntry<T> | undefined;
+  if (!opts?.force && cached && ttlMs > 0 && Date.now() - cached.storedAt < ttlMs && cached.headers) {
+    return { data: cached.value, headers: cached.headers };
+  }
+
+  const runFetch = (): Promise<{ data: unknown; headers: Headers }> => {
+    const existing = !opts?.force ? inFlightGets.get(key) : undefined;
+    if (existing) {
+      return existing;
     }
-    return { data: (await res.json()) as T, headers: res.headers };
+    const promise = (async () => {
+      const res = await fetchWithAuthRetry(
+        path,
+        { method: "GET" },
+        true,
+        opts?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+      );
+      if (!res.ok) {
+        throw await parseErrorResponse(res);
+      }
+      const data = res.status === 204 ? undefined : ((await res.json()) as T);
+      const result = { data, headers: res.headers };
+      if (ttlMs > 0 || opts?.force) {
+        responseCache.set(key, { value: data, headers: res.headers, storedAt: Date.now() });
+      }
+      return result;
+    })().finally(() => {
+      if (inFlightGets.get(key) === promise) {
+        inFlightGets.delete(key);
+      }
+    });
+    inFlightGets.set(key, promise);
+    return promise;
+  };
+
+  const promise = runFetch();
+  if (!opts?.signal) {
+    return promise as Promise<{ data: T; headers: Headers }>;
+  }
+  if (opts.signal.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  return await new Promise<{ data: T; headers: Headers }>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (res) => {
+        opts.signal?.removeEventListener("abort", onAbort);
+        resolve(res as { data: T; headers: Headers });
+      },
+      (err) => {
+        opts.signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
+export const api = {
+  peek: <T>(path: string, maxAgeMs = MAX_STALE_PEEK_MS): T | undefined => {
+    const cached = responseCache.get(scopedCacheKey(path)) as CacheEntry<T> | undefined;
+    if (!cached) return undefined;
+    if (Date.now() - cached.storedAt > maxAgeMs) return undefined;
+    return cached.value;
+  },
+  peekWithHeaders: <T>(path: string, maxAgeMs = MAX_STALE_PEEK_MS): { data: T; headers: Headers } | undefined => {
+    const cached = responseCache.get(scopedCacheKey(path)) as CacheEntry<T> | undefined;
+    if (!cached || !cached.headers) return undefined;
+    if (Date.now() - cached.storedAt > maxAgeMs) return undefined;
+    return { data: cached.value, headers: cached.headers };
+  },
+  invalidate: (prefixes?: string[]) => clearApiCache(prefixes),
+  get: async <T>(path: string, opts?: ApiGetOptions): Promise<T> => {
+    const res = await fetchGetAndCache<T>(path, opts);
+    return res.data;
+  },
+  getWithHeaders: async <T>(path: string, opts?: ApiGetOptions): Promise<{ data: T; headers: Headers }> => {
+    return fetchGetAndCache<T>(path, opts);
   },
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, {
@@ -234,16 +498,9 @@ export const api = {
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
   downloadBlob: async (path: string): Promise<{ blob: Blob; filename: string; sha256: string | null }> => {
-    const res = await fetchWithAuthRetry(path, { method: "GET" }, true);
+    const res = await fetchWithAuthRetry(path, { method: "GET" }, true, LONG_REQUEST_TIMEOUT_MS);
     if (!res.ok) {
-      let detail = `Download failed (${res.status})`;
-      try {
-        const d = await res.json();
-        detail = d.detail || detail;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(res.status, detail);
+      throw await parseErrorResponse(res, "Download failed");
     }
     const disp = res.headers.get("Content-Disposition") || "";
     const match = disp.match(/filename="([^"]+)"/);

@@ -1,54 +1,68 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Database, Download, FileText, FlaskConical, ShieldCheck, UploadCloud } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, HashPill, LoadingState, ModeBadge, SuccessAlert } from "../components/ui/Primitives";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { trackEvent } from "../lib/analytics";
 import { appendTimezoneParams, formatBytes, formatDateTime } from "../lib/format";
 import type { EvidenceItem, SecurityAuditLog, TamperSimulationResult, VerificationResult } from "../types";
 
 export function IntegrityVerifyPage() {
   const [params] = useSearchParams();
-  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
-  const [history, setHistory] = useState<VerificationResult[]>([]);
-  const [simLogs, setSimLogs] = useState<SecurityAuditLog[]>([]);
-  const [evidenceId, setEvidenceId] = useState(params.get("evidenceId") || "");
+  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>(() => api.peek<EvidenceItem[]>("/evidence") ?? []);
+  const [history, setHistory] = useState<VerificationResult[]>(() => api.peek<VerificationResult[]>("/verify/history") ?? []);
+  const [simLogs, setSimLogs] = useState<SecurityAuditLog[]>(
+    () => api.peek<SecurityAuditLog[]>("/audit/security?event_type=TAMPER_SIMULATION") ?? []
+  );
+  const [evidenceId, setEvidenceId] = useState(
+    () => params.get("evidenceId") || api.peek<EvidenceItem[]>("/evidence")?.[0]?.id || ""
+  );
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [latest, setLatest] = useState<VerificationResult | null>(null);
   const [simResult, setSimResult] = useState<TamperSimulationResult | null>(null);
   const [simMode, setSimMode] = useState<"append_marker" | "flip_byte">("append_marker");
   const [simNotes, setSimNotes] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(
+    () => !api.peek<EvidenceItem[]>("/evidence") || !api.peek<VerificationResult[]>("/verify/history")
+  );
   const [verifying, setVerifying] = useState(false);
   const [verifyingVault, setVerifyingVault] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (force = false, signal?: AbortSignal) => {
+    if (force || !api.peek<EvidenceItem[]>("/evidence") || !api.peek<VerificationResult[]>("/verify/history")) {
+      setLoading(true);
+    }
+    setError(null);
     try {
       const [items, hist, sims] = await Promise.all([
-        api.get<EvidenceItem[]>("/evidence"),
-        api.get<VerificationResult[]>("/verify/history"),
-        api.get<SecurityAuditLog[]>("/audit/security?event_type=TAMPER_SIMULATION").catch(() => []),
+        api.get<EvidenceItem[]>("/evidence", { force, signal }),
+        api.get<VerificationResult[]>("/verify/history", { force, signal }),
+        api.get<SecurityAuditLog[]>("/audit/security?event_type=TAMPER_SIMULATION", { force, signal }).catch(() => []),
       ]);
       setEvidenceList(items);
       setHistory(hist);
       setSimLogs(sims);
-      if (!evidenceId && items.length > 0) setEvidenceId(items[0].id);
+      setEvidenceId((prev) => (prev || items[0]?.id || ""));
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load verification workspace.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void loadData();
-  }, []);
+    const controller = new AbortController();
+    void loadData(false, controller.signal);
+    return () => controller.abort();
+  }, [loadData]);
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,10 +154,10 @@ export function IntegrityVerifyPage() {
       title="Integrity Verification"
       subtitle="Recalculate SHA-256 of uploaded or stored artifacts, compare against immutable baselines, and run isolated tamper simulations"
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => void loadData(true)} />
       <SuccessAlert message={success} />
 
-      {loading ? (
+      {loading && evidenceList.length === 0 && history.length === 0 ? (
         <LoadingState />
       ) : (
         <div className="space-y-6">

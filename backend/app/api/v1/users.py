@@ -129,23 +129,31 @@ def get_admin_governance_overview(
         select(func.count(CustodyEvent.id)).where(CustodyEvent.status == "PENDING")
     ).scalar_one()
 
-    pending_custody_list = []
-    for c in pending_custody_rows:
-        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == c.evidence_id)).scalar_one_or_none()
-        sender = db.execute(select(User).where(User.id == c.sender_id)).scalar_one_or_none()
-        receiver = db.execute(select(User).where(User.id == c.receiver_id)).scalar_one_or_none()
-        pending_custody_list.append(
-            {
-                "id": c.id,
-                "evidence_id": c.evidence_id,
-                "evidence_code": ev.evidence_code if ev else c.evidence_id,
-                "evidence_title": ev.title if ev else "",
-                "sender_name": sender.full_name if sender else c.sender_id,
-                "receiver_name": receiver.full_name if receiver else c.receiver_id,
-                "location": c.location,
-                "created_at": c.created_at,
-            }
-        )
+    custody_ev_ids = {c.evidence_id for c in pending_custody_rows}
+    custody_user_ids = {c.sender_id for c in pending_custody_rows} | {c.receiver_id for c in pending_custody_rows}
+    ev_by_id = (
+        {ev.id: ev for ev in db.execute(select(EvidenceItem).where(EvidenceItem.id.in_(custody_ev_ids))).scalars().all()}
+        if custody_ev_ids
+        else {}
+    )
+    users_by_id = (
+        {u.id: u for u in db.execute(select(User).where(User.id.in_(custody_user_ids))).scalars().all()}
+        if custody_user_ids
+        else {}
+    )
+    pending_custody_list = [
+        {
+            "id": c.id,
+            "evidence_id": c.evidence_id,
+            "evidence_code": ev_by_id[c.evidence_id].evidence_code if c.evidence_id in ev_by_id else c.evidence_id,
+            "evidence_title": ev_by_id[c.evidence_id].title if c.evidence_id in ev_by_id else "",
+            "sender_name": users_by_id[c.sender_id].full_name if c.sender_id in users_by_id else c.sender_id,
+            "receiver_name": users_by_id[c.receiver_id].full_name if c.receiver_id in users_by_id else c.receiver_id,
+            "location": c.location,
+            "created_at": c.created_at,
+        }
+        for c in pending_custody_rows
+    ]
 
     security_alerts_count = db.execute(
         select(func.count(SecurityAuditLog.id)).where(SecurityAuditLog.outcome.in_(["FAILURE", "DENIED"]))

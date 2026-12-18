@@ -1,19 +1,19 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, CheckCircle2, XCircle } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, ModeBadge, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError, notifyNotificationsUpdated } from "../lib/api";
+import { api, ApiError, isRequestAborted, notifyNotificationsUpdated } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { canTransferCustody, isAdmin } from "../lib/roles";
 import type { CustodyEvent, DirectoryUser, EvidenceItem } from "../types";
 
 export function CustodyPage() {
   const { user } = useAuth();
-  const [events, setEvents] = useState<CustodyEvent[]>([]);
-  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
-  const [directory, setDirectory] = useState<DirectoryUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState<CustodyEvent[]>(() => api.peek<CustodyEvent[]>("/custody") ?? []);
+  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>(() => api.peek<EvidenceItem[]>("/evidence") ?? []);
+  const [directory, setDirectory] = useState<DirectoryUser[]>(() => api.peek<DirectoryUser[]>("/users/directory") ?? []);
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<CustodyEvent[]>("/custody"));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -24,27 +24,35 @@ export function CustodyPage() {
   const [ackNotes, setAckNotes] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
-  const loadAll = async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (force = false, signal?: AbortSignal) => {
+    if (force || !api.peek<CustodyEvent[]>("/custody")) {
+      setLoading(true);
+    }
+    setError(null);
     try {
       const [evEvents, evItems, dir] = await Promise.all([
-        api.get<CustodyEvent[]>("/custody"),
-        api.get<EvidenceItem[]>("/evidence"),
-        api.get<DirectoryUser[]>("/users/directory"),
+        api.get<CustodyEvent[]>("/custody", { force, signal }),
+        api.get<EvidenceItem[]>("/evidence", { force, signal }),
+        api.get<DirectoryUser[]>("/users/directory", { ttlMs: 60_000, force, signal }),
       ]);
       setEvents(evEvents);
       setEvidenceList(evItems);
       setDirectory(dir);
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load custody history.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void loadAll();
-  }, []);
+    const controller = new AbortController();
+    void loadAll(false, controller.signal);
+    return () => controller.abort();
+  }, [loadAll]);
 
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,7 +116,7 @@ export function CustodyPage() {
       title="Chain of Custody"
       subtitle="Chronological tamper-evident transfer records with mandatory receiver acknowledgement"
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => void loadAll(true)} />
       <SuccessAlert message={success} />
 
       {canTransfer && (
@@ -175,7 +183,7 @@ export function CustodyPage() {
         </Card>
       )}
 
-      {loading ? (
+      {loading && events.length === 0 ? (
         <LoadingState />
       ) : events.length === 0 ? (
         <EmptyState

@@ -13,7 +13,7 @@ import {
   SuccessAlert,
 } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { canRegisterEvidence } from "../lib/roles";
 import type { EvidenceItem, ForensicCase } from "../types";
@@ -35,9 +35,23 @@ const PAGE_SIZE = 20;
 export function EvidenceVaultPage() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
-  const [items, setItems] = useState<EvidenceItem[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [cases, setCases] = useState<ForensicCase[]>([]);
+  const initialQs = (() => {
+    const qs = new URLSearchParams();
+    const cid = params.get("caseId") || "";
+    if (cid) qs.set("case_id", cid);
+    qs.set("sort_by", "created_at");
+    qs.set("sort_dir", "desc");
+    qs.set("limit", String(PAGE_SIZE));
+    qs.set("offset", "0");
+    return `/evidence?${qs.toString()}`;
+  })();
+  const initialPeek = api.peekWithHeaders<EvidenceItem[]>(initialQs);
+  const [items, setItems] = useState<EvidenceItem[]>(() => initialPeek?.data ?? []);
+  const [totalCount, setTotalCount] = useState<number>(() => {
+    const hdr = initialPeek?.headers.get("X-Total-Count");
+    return hdr ? Number(hdr) : initialPeek?.data.length ?? 0;
+  });
+  const [cases, setCases] = useState<ForensicCase[]>(() => api.peek<ForensicCase[]>("/cases") ?? []);
   const [caseFilter, setCaseFilter] = useState(params.get("caseId") || "");
   const [typeFilter, setTypeFilter] = useState("");
   const [classificationFilter, setClassificationFilter] = useState("");
@@ -46,7 +60,7 @@ export function EvidenceVaultPage() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !initialPeek);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -59,34 +73,41 @@ export function EvidenceVaultPage() {
       sortCol: string,
       dir: string,
       pageIndex: number,
-      query: string
+      query: string,
+      force = false,
+      signal?: AbortSignal
     ) => {
-      setLoading(true);
+      const qs = new URLSearchParams();
+      if (cid) qs.set("case_id", cid);
+      if (etype) qs.set("evidence_type", etype);
+      if (cls) qs.set("classification", cls);
+      if (disp) qs.set("disposition_status", disp);
+      if (query.trim()) qs.set("search", query.trim());
+      qs.set("sort_by", sortCol);
+      qs.set("sort_dir", dir);
+      qs.set("limit", String(PAGE_SIZE));
+      qs.set("offset", String(pageIndex * PAGE_SIZE));
+      const evPath = `/evidence?${qs.toString()}`;
+      if (force || !api.peekWithHeaders<EvidenceItem[]>(evPath)) {
+        setLoading(true);
+      }
       setError(null);
       try {
-        const qs = new URLSearchParams();
-        if (cid) qs.set("case_id", cid);
-        if (etype) qs.set("evidence_type", etype);
-        if (cls) qs.set("classification", cls);
-        if (disp) qs.set("disposition_status", disp);
-        if (query.trim()) qs.set("search", query.trim());
-        qs.set("sort_by", sortCol);
-        qs.set("sort_dir", dir);
-        qs.set("limit", String(PAGE_SIZE));
-        qs.set("offset", String(pageIndex * PAGE_SIZE));
-
         const [evRes, caseList] = await Promise.all([
-          api.getWithHeaders<EvidenceItem[]>(`/evidence?${qs.toString()}`),
-          api.get<ForensicCase[]>("/cases"),
+          api.getWithHeaders<EvidenceItem[]>(evPath, { force, signal }),
+          api.get<ForensicCase[]>("/cases", { force, signal }),
         ]);
         setItems(evRes.data);
         const rawTotal = evRes.headers.get("X-Total-Count");
         setTotalCount(rawTotal ? Number(rawTotal) : evRes.data.length);
         setCases(caseList);
       } catch (err) {
+        if (isRequestAborted(err)) return;
         setError(err instanceof ApiError ? err.detail : "Failed to load evidence registry.");
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     []
@@ -99,10 +120,15 @@ export function EvidenceVaultPage() {
   }, [params]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const delay = search.trim() ? 150 : 0;
     const timer = setTimeout(() => {
-      void loadVault(caseFilter, typeFilter, classificationFilter, dispositionFilter, sortBy, sortDir, page, search);
-    }, 150);
-    return () => clearTimeout(timer);
+      void loadVault(caseFilter, typeFilter, classificationFilter, dispositionFilter, sortBy, sortDir, page, search, false, controller.signal);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [caseFilter, typeFilter, classificationFilter, dispositionFilter, sortBy, sortDir, page, search, loadVault]);
 
   const handleDownload = async (ev: EvidenceItem) => {
@@ -140,7 +166,22 @@ export function EvidenceVaultPage() {
         )
       }
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert
+        message={error}
+        onRetry={() =>
+          void loadVault(
+            caseFilter,
+            typeFilter,
+            classificationFilter,
+            dispositionFilter,
+            sortBy,
+            sortDir,
+            page,
+            search,
+            true
+          )
+        }
+      />
       <SuccessAlert message={success} />
 
       <Card className="space-y-3">
@@ -246,7 +287,7 @@ export function EvidenceVaultPage() {
         </div>
       </Card>
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <LoadingState message="Decrypting registry metadata..." />
       ) : items.length === 0 ? (
         <EmptyState

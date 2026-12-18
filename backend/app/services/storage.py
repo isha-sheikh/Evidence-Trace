@@ -360,11 +360,14 @@ class EvidenceStorageService:
         except Exception:
             pass
 
-    def check_health(self) -> dict[str, str | bool]:
+    def check_health(self, db: object | None = None) -> dict[str, str | bool]:
         if self.settings.STORAGE_BACKEND == "postgres":
             try:
-                with db_session.SessionLocal() as db:
-                    db.execute(text("SELECT 1 FROM encrypted_objects LIMIT 1"))
+                if db is not None:
+                    db.execute(text("SELECT 1 FROM encrypted_objects LIMIT 1"))  # type: ignore[attr-defined]
+                else:
+                    with db_session.SessionLocal() as s:
+                        s.execute(text("SELECT 1 FROM encrypted_objects LIMIT 1"))
                 return {"backend": "postgres", "healthy": True, "endpoint": "postgresql:encrypted_objects"}
             except Exception as exc:
                 return {"backend": "postgres", "healthy": False, "endpoint": "postgresql:encrypted_objects", "error": type(exc).__name__}

@@ -4,19 +4,22 @@ import { ArrowRightLeft, Bell, CheckCheck, CheckCircle2, ClipboardCheck, FolderK
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError, notifyNotificationsUpdated } from "../lib/api";
+import { api, ApiError, isRequestAborted, notifyNotificationsUpdated } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { canCreateApprovalRequest, canReviewApprovals, isAdmin } from "../lib/roles";
 import type { AppNotification, ApprovalRequest, CaseAssignment, CustodyEvent, EvidenceItem, ForensicCase } from "../types";
 
 export function NotificationsApprovalsPage() {
   const { user } = useAuth();
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
-  const [assignments, setAssignments] = useState<CaseAssignment[]>([]);
-  const [pendingCustody, setPendingCustody] = useState<CustodyEvent[]>([]);
-  const [casesList, setCasesList] = useState<ForensicCase[]>([]);
-  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>(() => api.peek<AppNotification[]>("/notifications") ?? []);
+  const [approvals, setApprovals] = useState<ApprovalRequest[]>(() => api.peek<ApprovalRequest[]>("/approvals") ?? []);
+  const [assignments, setAssignments] = useState<CaseAssignment[]>(() => api.peek<CaseAssignment[]>("/cases/assignments/pending") ?? []);
+  const [pendingCustody, setPendingCustody] = useState<CustodyEvent[]>(() => {
+    const cust = api.peek<CustodyEvent[]>("/custody?status=PENDING");
+    return cust ? cust.filter((c) => c.receiver_id === user?.id || isAdmin(user?.role)) : [];
+  });
+  const [casesList, setCasesList] = useState<ForensicCase[]>(() => api.peek<ForensicCase[]>("/cases") ?? []);
+  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>(() => api.peek<EvidenceItem[]>("/evidence") ?? []);
 
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [assignmentNotes, setAssignmentNotes] = useState<Record<string, string>>({});
@@ -30,21 +33,23 @@ export function NotificationsApprovalsPage() {
   const [reqReason, setReqReason] = useState("");
   const [submittingReq, setSubmittingReq] = useState(false);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<AppNotification[]>("/notifications"));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (force = false, signal?: AbortSignal) => {
+    if (force || !api.peek<AppNotification[]>("/notifications")) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [notifs, apps, assigns, cust, cases, evs] = await Promise.all([
-        api.get<AppNotification[]>("/notifications"),
-        api.get<ApprovalRequest[]>("/approvals"),
-        api.get<CaseAssignment[]>("/cases/assignments/pending"),
-        api.get<CustodyEvent[]>("/custody?status=PENDING"),
-        api.get<ForensicCase[]>("/cases").catch(() => []),
-        api.get<EvidenceItem[]>("/evidence").catch(() => []),
+        api.get<AppNotification[]>("/notifications", { force, signal }),
+        api.get<ApprovalRequest[]>("/approvals", { force, signal }),
+        api.get<CaseAssignment[]>("/cases/assignments/pending", { force, signal }),
+        api.get<CustodyEvent[]>("/custody?status=PENDING", { force, signal }),
+        api.get<ForensicCase[]>("/cases", { force, signal }).catch(() => []),
+        api.get<EvidenceItem[]>("/evidence", { force, signal }).catch(() => []),
       ]);
       setNotifications(notifs);
       setApprovals(apps);
@@ -56,14 +61,19 @@ export function NotificationsApprovalsPage() {
       setEvidenceList(evs);
       notifyNotificationsUpdated();
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load notifications and workflows.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, [user?.id, user?.role]);
 
   useEffect(() => {
-    void loadAll();
+    const controller = new AbortController();
+    void loadAll(false, controller.signal);
+    return () => controller.abort();
   }, [loadAll]);
 
   const markRead = async (id: string) => {
@@ -203,7 +213,7 @@ export function NotificationsApprovalsPage() {
         </div>
       }
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => void loadAll(true)} />
       <SuccessAlert message={success} />
 
       {showRequestForm && canRequest && (
@@ -269,7 +279,7 @@ export function NotificationsApprovalsPage() {
         </Card>
       )}
 
-      {loading ? (
+      {loading && notifications.length === 0 && approvals.length === 0 ? (
         <LoadingState />
       ) : (
         <div className="space-y-6">

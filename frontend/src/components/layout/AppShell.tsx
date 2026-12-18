@@ -65,7 +65,9 @@ export function AppShell({
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState<number>(
+    () => api.peek<{ unread_count: number }>("/notifications/unread-count")?.unread_count ?? 0
+  );
 
   const showBackButton = location.pathname !== "/dashboard";
   const handleBack = () => {
@@ -77,22 +79,28 @@ export function AppShell({
     }
   };
 
-  const loadUnreadCount = useCallback(() => {
-    if (!user) return;
-    api
-      .get<{ unread_count: number }>("/notifications/unread-count")
-      .then((res) => setUnreadCount(res.unread_count || 0))
-      .catch(() => {
-        // non-blocking
-      });
-  }, [user]);
+  const loadUnreadCount = useCallback(
+    (force = false) => {
+      if (!user) return;
+      api
+        .get<{ unread_count: number }>("/notifications/unread-count", { ttlMs: 15_000, force })
+        .then((res) => setUnreadCount(res.unread_count || 0))
+        .catch(() => {
+          // non-blocking
+        });
+    },
+    [user]
+  );
 
   useEffect(() => {
-    loadUnreadCount();
+    loadUnreadCount(false);
   }, [loadUnreadCount, location.pathname]);
 
   useEffect(() => {
-    const handler = () => loadUnreadCount();
+    const handler = () => {
+      api.invalidate(["/notifications"]);
+      loadUnreadCount(true);
+    };
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
     return () => window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
   }, [loadUnreadCount]);

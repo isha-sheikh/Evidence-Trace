@@ -59,28 +59,49 @@ router = APIRouter(prefix="/cases", tags=["Cases"])
 VALID_DOC_TYPES = {"WARRANT", "AUTHORIZATION", "SUBPOENA", "CONSENT", "OTHER"}
 
 
+def _cases_to_responses(db: Session, cases: list[ForensicCase]) -> list[CaseResponse]:
+    if not cases:
+        return []
+    owner_ids = {c.owner_id for c in cases}
+    case_ids = [c.id for c in cases]
+    owners_by_id = {
+        u.id: u
+        for u in db.execute(select(User).where(User.id.in_(owner_ids))).scalars().all()
+    }
+    ev_counts_by_case = {
+        cid: int(cnt)
+        for cid, cnt in db.execute(
+            select(EvidenceItem.case_id, func.count(EvidenceItem.id))
+            .where(EvidenceItem.case_id.in_(case_ids))
+            .group_by(EvidenceItem.case_id)
+        ).all()
+    }
+    return [
+        CaseResponse(
+            id=case.id,
+            case_number=case.case_number,
+            title=case.title,
+            description=case.description,
+            status=case.status,
+            priority=case.priority,
+            incident_type=case.incident_type,
+            incident_location=case.incident_location,
+            incident_date=case.incident_date,
+            closed_reason=case.closed_reason,
+            closed_at=case.closed_at,
+            closed_by_id=case.closed_by_id,
+            owner_id=case.owner_id,
+            owner_name=owners_by_id[case.owner_id].full_name if case.owner_id in owners_by_id else None,
+            evidence_count=ev_counts_by_case.get(case.id, 0),
+            created_at=case.created_at,
+            updated_at=case.updated_at,
+        )
+        for case in cases
+    ]
+
+
 def _case_to_response(db: Session, case: ForensicCase) -> CaseResponse:
-    owner = db.execute(select(User).where(User.id == case.owner_id)).scalar_one_or_none()
-    ev_count = db.execute(select(func.count(EvidenceItem.id)).where(EvidenceItem.case_id == case.id)).scalar_one()
-    return CaseResponse(
-        id=case.id,
-        case_number=case.case_number,
-        title=case.title,
-        description=case.description,
-        status=case.status,
-        priority=case.priority,
-        incident_type=case.incident_type,
-        incident_location=case.incident_location,
-        incident_date=case.incident_date,
-        closed_reason=case.closed_reason,
-        closed_at=case.closed_at,
-        closed_by_id=case.closed_by_id,
-        owner_id=case.owner_id,
-        owner_name=owner.full_name if owner else None,
-        evidence_count=ev_count,
-        created_at=case.created_at,
-        updated_at=case.updated_at,
-    )
+    return _cases_to_responses(db, [case])[0]
 
 
 @router.get("/assignments/pending", response_model=list[CaseAssignmentResponse])
@@ -94,14 +115,33 @@ def list_my_case_assignments(
         .where(CaseMember.user_id == current_user.id, CaseMember.case_role != "Lead Investigator")
         .order_by(CaseMember.assigned_at.desc())
     ).scalars().all()
+    if not rows:
+        return []
+    case_ids = {row.case_id for row in rows}
+    cases_by_id = {
+        c.id: c
+        for c in db.execute(select(ForensicCase).where(ForensicCase.id.in_(case_ids))).scalars().all()
+    }
+    assigner_ids = {
+        (row.assigned_by or cases_by_id[row.case_id].owner_id)
+        for row in rows
+        if row.case_id in cases_by_id
+    }
+    assigners_by_id = (
+        {
+            u.id: u
+            for u in db.execute(select(User).where(User.id.in_(assigner_ids))).scalars().all()
+        }
+        if assigner_ids
+        else {}
+    )
     out: list[CaseAssignmentResponse] = []
     for row in rows:
-        case = db.execute(select(ForensicCase).where(ForensicCase.id == row.case_id)).scalar_one_or_none()
+        case = cases_by_id.get(row.case_id)
         if case is None:
             continue
-        assigner = (
-            db.execute(select(User).where(User.id == (row.assigned_by or case.owner_id))).scalar_one_or_none()
-        )
+        assigner_id = row.assigned_by or case.owner_id
+        assigner = assigners_by_id.get(assigner_id)
         out.append(
             CaseAssignmentResponse(
                 case_id=case.id,
@@ -111,7 +151,7 @@ def list_my_case_assignments(
                 case_status=case.status,
                 case_role=row.case_role,
                 assignment_status=row.assignment_status,
-                assigned_by_id=row.assigned_by or case.owner_id,
+                assigned_by_id=assigner_id,
                 assigned_by_name=assigner.full_name if assigner else None,
                 assigned_at=row.assigned_at,
                 responded_at=row.responded_at,
@@ -142,7 +182,7 @@ def list_cases(
             .scalars()
             .all()
         )
-    return [_case_to_response(db, c) for c in cases]
+    return _cases_to_responses(db, cases)
 
 
 @router.post("", response_model=CaseResponse, status_code=status.HTTP_201_CREATED)
@@ -390,9 +430,15 @@ def list_case_members(
 ) -> list[dict]:
     case = get_authorized_case(db, case_id, current_user, require_write=False)
     rows = db.execute(select(CaseMember).where(CaseMember.case_id == case.id)).scalars().all()
+    user_ids = {row.user_id for row in rows}
+    users_by_id = (
+        {u.id: u for u in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()}
+        if user_ids
+        else {}
+    )
     result = []
     for row in rows:
-        u = db.execute(select(User).where(User.id == row.user_id)).scalar_one_or_none()
+        u = users_by_id.get(row.user_id)
         if u:
             result.append(
                 {
@@ -607,9 +653,15 @@ def list_case_notes(
     notes = db.execute(
         select(CaseNote).where(CaseNote.case_id == case.id).order_by(CaseNote.created_at.desc())
     ).scalars().all()
+    author_ids = {n.author_id for n in notes}
+    users_by_id = (
+        {u.id: u for u in db.execute(select(User).where(User.id.in_(author_ids))).scalars().all()}
+        if author_ids
+        else {}
+    )
     out: list[CaseNoteResponse] = []
     for n in notes:
-        u = db.execute(select(User).where(User.id == n.author_id)).scalar_one_or_none()
+        u = users_by_id.get(n.author_id)
         out.append(
             CaseNoteResponse(
                 id=n.id,
@@ -673,9 +725,15 @@ def list_case_documents(
     docs = db.execute(
         select(CaseDocument).where(CaseDocument.case_id == case.id).order_by(CaseDocument.created_at.desc())
     ).scalars().all()
+    uploader_ids = {d.uploaded_by_id for d in docs}
+    users_by_id = (
+        {u.id: u for u in db.execute(select(User).where(User.id.in_(uploader_ids))).scalars().all()}
+        if uploader_ids
+        else {}
+    )
     out: list[CaseDocumentResponse] = []
     for d in docs:
-        u = db.execute(select(User).where(User.id == d.uploaded_by_id)).scalar_one_or_none()
+        u = users_by_id.get(d.uploaded_by_id)
         out.append(
             CaseDocumentResponse(
                 id=d.id,
@@ -805,8 +863,15 @@ def get_case_timeline(
             "detail": case.closed_reason or "Closed",
         })
 
-    for n in db.execute(select(CaseNote).where(CaseNote.case_id == case.id)).scalars().all():
-        u = db.execute(select(User).where(User.id == n.author_id)).scalar_one_or_none()
+    case_notes = db.execute(select(CaseNote).where(CaseNote.case_id == case.id)).scalars().all()
+    note_author_ids = {n.author_id for n in case_notes}
+    note_authors = (
+        {u.id: u for u in db.execute(select(User).where(User.id.in_(note_author_ids))).scalars().all()}
+        if note_author_ids
+        else {}
+    )
+    for n in case_notes:
+        u = note_authors.get(n.author_id)
         events.append({
             "timestamp": format_utc_iso(n.created_at),
             "category": "NOTE",

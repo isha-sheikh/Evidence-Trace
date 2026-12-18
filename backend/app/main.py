@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -137,6 +138,7 @@ def create_app() -> FastAPI:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -195,13 +197,30 @@ def create_app() -> FastAPI:
         storage_connected = False
         storage_status = "unavailable"
         try:
+            dialect = db_session.engine.dialect.name
             with db_session.engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            db_connected = True
-            schema_status = _check_database_schema(db_session.engine)
+                if dialect == "postgresql":
+                    row = conn.execute(
+                        text(
+                            "SELECT to_regclass('public.users') IS NOT NULL, "
+                            "to_regclass('public.auth_tokens') IS NOT NULL, "
+                            "to_regclass('public.encrypted_objects') IS NOT NULL"
+                        )
+                    ).fetchone()
+                    db_connected = True
+                    schema_status = "ready" if (row and all(row)) else "migrations_pending"
+                    if settings.STORAGE_BACKEND == "postgres":
+                        storage_connected = bool(row and row[2])
+                        storage_status = "ready" if storage_connected else "unavailable"
+                else:
+                    conn.execute(text("SELECT 1"))
+                    db_connected = True
+                    schema_status = "ready"
         except Exception as exc:
             logger.warning("Health DB probe deferred (%s)", type(exc).__name__)
-        if settings.STORAGE_BACKEND == "postgres" and not db_connected:
+        if settings.STORAGE_BACKEND == "postgres" and db_session.engine.dialect.name == "postgresql":
+            pass
+        elif settings.STORAGE_BACKEND == "postgres" and not db_connected:
             storage_connected = False
             storage_status = "unavailable"
         else:

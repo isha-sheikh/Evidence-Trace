@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Server, ShieldAlert, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { ALL_ROLES, OPERATIONAL_ROLES, normalizeRole } from "../lib/roles";
 import type {
@@ -21,15 +21,23 @@ import type {
 
 export function AdminUsersPage() {
   const { user: currentUser } = useAuth();
-  const [users, setUsers] = useState<User[]>([]);
-  const [overview, setOverview] = useState<AdminOverview | null>(null);
-  const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>([]);
-  const [sysHealth, setSysHealth] = useState<SystemHealth | null>(null);
-  const [sysConfig, setSysConfig] = useState<AdminSystemConfig | null>(null);
-  const [securityEvents, setSecurityEvents] = useState<SecurityAuditLog[]>([]);
-  const [integrityMismatches, setIntegrityMismatches] = useState<VerificationResult[]>([]);
-  const [permMatrix, setPermMatrix] = useState<RolePermissionMatrix | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [users, setUsers] = useState<User[]>(() => api.peek<User[]>("/users") ?? []);
+  const [overview, setOverview] = useState<AdminOverview | null>(() => api.peek<AdminOverview>("/users/admin/overview") ?? null);
+  const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>(
+    () => (api.peek<ApprovalRequest[]>("/approvals") ?? []).filter((a) => a.status === "PENDING")
+  );
+  const [sysHealth, setSysHealth] = useState<SystemHealth | null>(() => api.peek<SystemHealth>("/system/health") ?? null);
+  const [sysConfig, setSysConfig] = useState<AdminSystemConfig | null>(() => api.peek<AdminSystemConfig>("/system/config") ?? null);
+  const [securityEvents, setSecurityEvents] = useState<SecurityAuditLog[]>(
+    () => (api.peek<SecurityAuditLog[]>("/audit/security") ?? []).slice(0, 20)
+  );
+  const [integrityMismatches, setIntegrityMismatches] = useState<VerificationResult[]>(
+    () => (api.peek<VerificationResult[]>("/verify/history") ?? []).filter((v) => v.result === "MISMATCH_MODIFIED").slice(0, 10)
+  );
+  const [permMatrix, setPermMatrix] = useState<RolePermissionMatrix | null>(
+    () => api.peek<RolePermissionMatrix>("/users/permissions") ?? null
+  );
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<AdminOverview>("/users/admin/overview"));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -50,16 +58,20 @@ export function AdminUsersPage() {
     password: "",
   });
 
-  const refreshGovernance = () => {
+  const refreshGovernance = useCallback((force = false, signal?: AbortSignal) => {
+    if (force || !api.peek<AdminOverview>("/users/admin/overview")) {
+      setLoading(true);
+    }
+    setError(null);
     Promise.all([
-      api.get<User[]>("/users"),
-      api.get<AdminOverview>("/users/admin/overview"),
-      api.get<ApprovalRequest[]>("/approvals"),
-      api.get<SystemHealth>("/system/health"),
-      api.get<AdminSystemConfig>("/system/config"),
-      api.get<SecurityAuditLog[]>("/audit/security"),
-      api.get<VerificationResult[]>("/verify/history"),
-      api.get<RolePermissionMatrix>("/users/permissions"),
+      api.get<User[]>("/users", { force, signal }),
+      api.get<AdminOverview>("/users/admin/overview", { force, signal }),
+      api.get<ApprovalRequest[]>("/approvals", { force, signal }),
+      api.get<SystemHealth>("/system/health", { force, signal }),
+      api.get<AdminSystemConfig>("/system/config", { ttlMs: 120_000, force, signal }),
+      api.get<SecurityAuditLog[]>("/audit/security", { force, signal }),
+      api.get<VerificationResult[]>("/verify/history", { force, signal }),
+      api.get<RolePermissionMatrix>("/users/permissions", { ttlMs: 300_000, force, signal }),
     ])
       .then(([uList, ov, apps, health, cfg, secList, verList, matrix]) => {
         setUsers(uList);
@@ -71,13 +83,22 @@ export function AdminUsersPage() {
         setIntegrityMismatches(verList.filter((v) => v.result === "MISMATCH_MODIFIED").slice(0, 10));
         setPermMatrix(matrix);
       })
-      .catch((err) => setError(err instanceof ApiError ? err.detail : "Failed to load admin governance data."))
-      .finally(() => setLoading(false));
-  };
+      .catch((err) => {
+        if (isRequestAborted(err)) return;
+        setError(err instanceof ApiError ? err.detail : "Failed to load admin governance data.");
+      })
+      .finally(() => {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      });
+  }, []);
 
   useEffect(() => {
-    refreshGovernance();
-  }, []);
+    const controller = new AbortController();
+    refreshGovernance(false, controller.signal);
+    return () => controller.abort();
+  }, [refreshGovernance]);
 
   const updateUser = async (userId: string, patch: { is_active?: boolean; is_verified?: boolean }) => {
     setError(null);
@@ -202,7 +223,7 @@ export function AdminUsersPage() {
         </button>
       }
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => refreshGovernance(true)} />
       <SuccessAlert message={success} />
 
       {showCreate && (
@@ -275,7 +296,7 @@ export function AdminUsersPage() {
         </Card>
       )}
 
-      {loading ? (
+      {loading && !overview ? (
         <LoadingState />
       ) : (
         <div className="space-y-6">

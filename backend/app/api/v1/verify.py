@@ -29,27 +29,48 @@ from app.services.storage import EvidenceStorageService, read_validated_upload
 router = APIRouter(prefix="/verify", tags=["Integrity Verification"])
 
 
+def _verifies_to_responses(db: Session, logs: list[VerificationLog]) -> list[VerificationResponse]:
+    if not logs:
+        return []
+    ev_ids = {v.evidence_id for v in logs}
+    user_ids = {v.verified_by_id for v in logs}
+    ev_by_id = {
+        ev.id: ev
+        for ev in db.execute(select(EvidenceItem).where(EvidenceItem.id.in_(ev_ids))).scalars().all()
+    }
+    users_by_id = {
+        u.id: u
+        for u in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()
+    }
+    out: list[VerificationResponse] = []
+    for v in logs:
+        ev = ev_by_id.get(v.evidence_id)
+        user = users_by_id.get(v.verified_by_id)
+        label = "VERIFIED / MATCH" if v.result == "VERIFIED_MATCH" else "MISMATCH / POSSIBLE MODIFICATION"
+        out.append(
+            VerificationResponse(
+                id=v.id,
+                evidence_id=v.evidence_id,
+                evidence_code=ev.evidence_code if ev else None,
+                evidence_title=ev.title if ev else None,
+                verified_by_id=v.verified_by_id,
+                verified_by_name=user.full_name if user else None,
+                uploaded_filename=v.uploaded_filename,
+                computed_sha256=v.computed_sha256,
+                registered_sha256=v.registered_sha256,
+                result=v.result,  # type: ignore[arg-type]
+                verdict_label=label,
+                notes=v.notes,
+                blockchain_tx_id=v.blockchain_tx_id,
+                blockchain_mode=v.blockchain_mode,
+                created_at=v.created_at,
+            )
+        )
+    return out
+
+
 def _verify_to_response(db: Session, v: VerificationLog) -> VerificationResponse:
-    ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == v.evidence_id)).scalar_one_or_none()
-    user = db.execute(select(User).where(User.id == v.verified_by_id)).scalar_one_or_none()
-    label = "VERIFIED / MATCH" if v.result == "VERIFIED_MATCH" else "MISMATCH / POSSIBLE MODIFICATION"
-    return VerificationResponse(
-        id=v.id,
-        evidence_id=v.evidence_id,
-        evidence_code=ev.evidence_code if ev else None,
-        evidence_title=ev.title if ev else None,
-        verified_by_id=v.verified_by_id,
-        verified_by_name=user.full_name if user else None,
-        uploaded_filename=v.uploaded_filename,
-        computed_sha256=v.computed_sha256,
-        registered_sha256=v.registered_sha256,
-        result=v.result,  # type: ignore[arg-type]
-        verdict_label=label,
-        notes=v.notes,
-        blockchain_tx_id=v.blockchain_tx_id,
-        blockchain_mode=v.blockchain_mode,
-        created_at=v.created_at,
-    )
+    return _verifies_to_responses(db, [v])[0]
 
 
 def _record_verification(
@@ -368,7 +389,7 @@ def list_verification_history(
             or_(VerificationLog.verified_by_id == current_user.id, VerificationLog.evidence_id.in_(auth_ev_ids))
         )
     logs = db.execute(stmt.order_by(VerificationLog.created_at.desc())).scalars().all()
-    return [_verify_to_response(db, v) for v in logs]
+    return _verifies_to_responses(db, logs)
 
 
 @router.get("/{verification_id}/report")

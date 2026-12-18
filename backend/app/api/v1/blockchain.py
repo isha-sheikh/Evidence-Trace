@@ -19,26 +19,39 @@ from app.services.blockchain import BlockchainService
 router = APIRouter(prefix="/blockchain", tags=["Blockchain Audit"])
 
 
+def _txs_to_responses(db: Session, txs: list[BlockchainTransaction]) -> list[BlockchainTxResponse]:
+    if not txs:
+        return []
+    actor_ids = {tx.actor_id for tx in txs}
+    actors_by_id = {
+        u.id: u
+        for u in db.execute(select(User).where(User.id.in_(actor_ids))).scalars().all()
+    }
+    return [
+        BlockchainTxResponse(
+            id=tx.id,
+            tx_id=tx.tx_id,
+            block_number=tx.block_number,
+            previous_tx_hash=tx.previous_tx_hash,
+            payload_hash=tx.payload_hash,
+            event_type=tx.event_type,
+            entity_type=tx.entity_type,
+            entity_id=tx.entity_id,
+            actor_id=tx.actor_id,
+            actor_name=actors_by_id[tx.actor_id].full_name if tx.actor_id in actors_by_id else None,
+            channel_name=tx.channel_name,
+            chaincode_name=tx.chaincode_name,
+            mode=tx.mode,
+            payload_json=tx.payload_json,
+            signature=tx.signature,
+            created_at=tx.created_at,
+        )
+        for tx in txs
+    ]
+
+
 def _tx_to_response(db: Session, tx: BlockchainTransaction) -> BlockchainTxResponse:
-    actor = db.execute(select(User).where(User.id == tx.actor_id)).scalar_one_or_none()
-    return BlockchainTxResponse(
-        id=tx.id,
-        tx_id=tx.tx_id,
-        block_number=tx.block_number,
-        previous_tx_hash=tx.previous_tx_hash,
-        payload_hash=tx.payload_hash,
-        event_type=tx.event_type,
-        entity_type=tx.entity_type,
-        entity_id=tx.entity_id,
-        actor_id=tx.actor_id,
-        actor_name=actor.full_name if actor else None,
-        channel_name=tx.channel_name,
-        chaincode_name=tx.chaincode_name,
-        mode=tx.mode,
-        payload_json=tx.payload_json,
-        signature=tx.signature,
-        created_at=tx.created_at,
-    )
+    return _txs_to_responses(db, [tx])[0]
 
 
 @router.get("/status")
@@ -92,7 +105,7 @@ def list_blockchain_transactions(
         stmt = stmt.where(BlockchainTransaction.entity_id == entity_id)
 
     txs = db.execute(stmt.order_by(BlockchainTransaction.block_number.desc()).limit(300)).scalars().all()
-    return [_tx_to_response(db, tx) for tx in txs]
+    return _txs_to_responses(db, txs)
 
 
 @router.get("/fabric/health")

@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertTriangle, FileOutput, GitBranch, RefreshCw, Search } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { LineageGraphCanvas } from "../components/lineage/LineageGraphCanvas";
 import { Badge, Card, EmptyState, ErrorAlert, HashPill, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { appendTimezoneParams, formatDateTime } from "../lib/format";
 import { canDeriveEvidence } from "../lib/roles";
 import type { EvidenceItem, LineageGraph } from "../types";
@@ -13,12 +13,17 @@ import type { EvidenceItem, LineageGraph } from "../types";
 export function LineagePage() {
   const { id } = useParams<{ id?: string }>();
   const { user } = useAuth();
-  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
-  const [selectedRootId, setSelectedRootId] = useState<string>(id || "");
-  const [graph, setGraph] = useState<LineageGraph | null>(null);
+  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>(() => api.peek<EvidenceItem[]>("/evidence") ?? []);
+  const [selectedRootId, setSelectedRootId] = useState<string>(
+    () => id || api.peek<EvidenceItem[]>("/evidence")?.[0]?.id || ""
+  );
+  const [graph, setGraph] = useState<LineageGraph | null>(() => {
+    const rid = id || api.peek<EvidenceItem[]>("/evidence")?.[0]?.id;
+    return rid ? api.peek<LineageGraph>(`/evidence/${rid}/lineage`) ?? null : null;
+  });
   const [selectedNode, setSelectedNode] = useState<EvidenceItem | null>(null);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<EvidenceItem[]>("/evidence"));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -35,24 +40,30 @@ export function LineagePage() {
   const [derivFile, setDerivFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadList = async () => {
-    setLoading(true);
+  const loadList = useCallback(async (force = false, signal?: AbortSignal) => {
+    if (force || !api.peek<EvidenceItem[]>("/evidence")) {
+      setLoading(true);
+    }
+    setError(null);
     try {
-      const items = await api.get<EvidenceItem[]>("/evidence");
+      const items = await api.get<EvidenceItem[]>("/evidence", { force, signal });
       setEvidenceList(items);
-      if (!selectedRootId && items.length > 0) {
-        setSelectedRootId(items[0].id);
-      }
+      setSelectedRootId((prev) => prev || items[0]?.id || "");
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load evidence.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void loadList();
-  }, []);
+    const controller = new AbortController();
+    void loadList(false, controller.signal);
+    return () => controller.abort();
+  }, [loadList]);
 
   useEffect(() => {
     if (id) {
@@ -62,8 +73,9 @@ export function LineagePage() {
 
   useEffect(() => {
     if (!selectedRootId) return;
+    const controller = new AbortController();
     api
-      .get<LineageGraph>(`/evidence/${selectedRootId}/lineage`)
+      .get<LineageGraph>(`/evidence/${selectedRootId}/lineage`, { signal: controller.signal })
       .then((g) => {
         setGraph(g);
         const focusNode = g.nodes.find((n) => n.id === selectedRootId) || g.nodes[0] || null;
@@ -73,7 +85,11 @@ export function LineagePage() {
           setFormMode("derive");
         }
       })
-      .catch((err) => setError(err instanceof ApiError ? err.detail : "Failed to load lineage graph."));
+      .catch((err) => {
+        if (isRequestAborted(err)) return;
+        setError(err instanceof ApiError ? err.detail : "Failed to load lineage graph.");
+      });
+    return () => controller.abort();
   }, [selectedRootId]);
 
   const handleExportProvenance = async (fmt: "pdf" | "json") => {
@@ -186,10 +202,10 @@ export function LineagePage() {
         )
       }
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => void loadList(true)} />
       <SuccessAlert message={success} />
 
-      {loading ? (
+      {loading && evidenceList.length === 0 ? (
         <LoadingState />
       ) : evidenceList.length === 0 ? (
         <EmptyState

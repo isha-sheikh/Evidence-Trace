@@ -74,64 +74,101 @@ def _is_valid_uuid(value: str) -> bool:
         return False
 
 
+def _evidence_items_to_responses(db: Session, items: list[EvidenceItem]) -> list[EvidenceResponse]:
+    if not items:
+        return []
+    case_ids = {ev.case_id for ev in items}
+    user_ids = {ev.current_custodian_id for ev in items} | {ev.registered_by_id for ev in items}
+    cases_by_id = {
+        c.id: c
+        for c in db.execute(select(ForensicCase).where(ForensicCase.id.in_(case_ids))).scalars().all()
+    }
+    users_by_id = {
+        u.id: u
+        for u in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()
+    }
+    return [
+        EvidenceResponse(
+            id=ev.id,
+            evidence_code=ev.evidence_code,
+            case_id=ev.case_id,
+            case_number=cases_by_id[ev.case_id].case_number if ev.case_id in cases_by_id else None,
+            parent_evidence_id=ev.parent_evidence_id,
+            root_evidence_id=ev.root_evidence_id,
+            generation=ev.generation,
+            title=ev.title,
+            description=ev.description,
+            evidence_type=ev.evidence_type,
+            original_filename=ev.original_filename,
+            mime_type=ev.mime_type,
+            file_size_bytes=ev.file_size_bytes,
+            sha256_hash=ev.sha256_hash,
+            encryption_alg=ev.encryption_alg,
+            purpose=ev.purpose,
+            derivation_operation=ev.derivation_operation,
+            storage_location=ev.storage_location,
+            legal_hold=ev.legal_hold,
+            legal_hold_reason=ev.legal_hold_reason,
+            retention_until=ev.retention_until,
+            disposition_status=ev.disposition_status,
+            disposition_notes=ev.disposition_notes,
+            archived_at=ev.archived_at,
+            custody_status=ev.custody_status,
+            current_custodian_id=ev.current_custodian_id,
+            current_custodian_name=(
+                users_by_id[ev.current_custodian_id].full_name
+                if ev.current_custodian_id in users_by_id
+                else None
+            ),
+            registered_by_id=ev.registered_by_id,
+            registered_by_name=(
+                users_by_id[ev.registered_by_id].full_name if ev.registered_by_id in users_by_id else None
+            ),
+            blockchain_tx_id=ev.blockchain_tx_id,
+            blockchain_mode=ev.blockchain_mode,
+            created_at=ev.created_at,
+        )
+        for ev in items
+    ]
+
+
 def _evidence_to_response(db: Session, ev: EvidenceItem) -> EvidenceResponse:
-    case = db.execute(select(ForensicCase).where(ForensicCase.id == ev.case_id)).scalar_one_or_none()
-    custodian = db.execute(select(User).where(User.id == ev.current_custodian_id)).scalar_one_or_none()
-    registrar = db.execute(select(User).where(User.id == ev.registered_by_id)).scalar_one_or_none()
-    return EvidenceResponse(
-        id=ev.id,
-        evidence_code=ev.evidence_code,
-        case_id=ev.case_id,
-        case_number=case.case_number if case else None,
-        parent_evidence_id=ev.parent_evidence_id,
-        root_evidence_id=ev.root_evidence_id,
-        generation=ev.generation,
-        title=ev.title,
-        description=ev.description,
-        evidence_type=ev.evidence_type,
-        original_filename=ev.original_filename,
-        mime_type=ev.mime_type,
-        file_size_bytes=ev.file_size_bytes,
-        sha256_hash=ev.sha256_hash,
-        encryption_alg=ev.encryption_alg,
-        purpose=ev.purpose,
-        derivation_operation=ev.derivation_operation,
-        storage_location=ev.storage_location,
-        legal_hold=ev.legal_hold,
-        legal_hold_reason=ev.legal_hold_reason,
-        retention_until=ev.retention_until,
-        disposition_status=ev.disposition_status,
-        disposition_notes=ev.disposition_notes,
-        archived_at=ev.archived_at,
-        custody_status=ev.custody_status,
-        current_custodian_id=ev.current_custodian_id,
-        current_custodian_name=custodian.full_name if custodian else None,
-        registered_by_id=ev.registered_by_id,
-        registered_by_name=registrar.full_name if registrar else None,
-        blockchain_tx_id=ev.blockchain_tx_id,
-        blockchain_mode=ev.blockchain_mode,
-        created_at=ev.created_at,
-    )
+    return _evidence_items_to_responses(db, [ev])[0]
+
+
+def _edges_to_responses(db: Session, edges: list[EvidenceLineage]) -> list[LineageEdgeResponse]:
+    if not edges:
+        return []
+    actor_ids = {edge.performed_by_id for edge in edges}
+    actors_by_id = {
+        u.id: u
+        for u in db.execute(select(User).where(User.id.in_(actor_ids))).scalars().all()
+    }
+    return [
+        LineageEdgeResponse(
+            id=edge.id,
+            parent_evidence_id=edge.parent_evidence_id,
+            child_evidence_id=edge.child_evidence_id,
+            parent_hash=edge.parent_hash,
+            child_hash=edge.child_hash,
+            operation=edge.operation,
+            tool_name=edge.tool_name,
+            tool_version=edge.tool_version,
+            notes=edge.notes,
+            performed_by_id=edge.performed_by_id,
+            performed_by_name=(
+                actors_by_id[edge.performed_by_id].full_name if edge.performed_by_id in actors_by_id else None
+            ),
+            blockchain_tx_id=edge.blockchain_tx_id,
+            blockchain_mode=edge.blockchain_mode,
+            created_at=edge.created_at,
+        )
+        for edge in edges
+    ]
 
 
 def _edge_to_response(db: Session, edge: EvidenceLineage) -> LineageEdgeResponse:
-    actor = db.execute(select(User).where(User.id == edge.performed_by_id)).scalar_one_or_none()
-    return LineageEdgeResponse(
-        id=edge.id,
-        parent_evidence_id=edge.parent_evidence_id,
-        child_evidence_id=edge.child_evidence_id,
-        parent_hash=edge.parent_hash,
-        child_hash=edge.child_hash,
-        operation=edge.operation,
-        tool_name=edge.tool_name,
-        tool_version=edge.tool_version,
-        notes=edge.notes,
-        performed_by_id=edge.performed_by_id,
-        performed_by_name=actor.full_name if actor else None,
-        blockchain_tx_id=edge.blockchain_tx_id,
-        blockchain_mode=edge.blockchain_mode,
-        created_at=edge.created_at,
-    )
+    return _edges_to_responses(db, [edge])[0]
 
 
 def _authorized_evidence_query(user: User):
@@ -204,7 +241,7 @@ def list_evidence(
     order_expr = col.asc() if sort_dir.lower() == "asc" else col.desc()
 
     items = db.execute(stmt.order_by(order_expr).offset(offset).limit(limit)).scalars().all()
-    return [_evidence_to_response(db, item) for item in items]
+    return _evidence_items_to_responses(db, items)
 
 
 @router.post(
@@ -1063,8 +1100,8 @@ def export_evidence_provenance(
             "root_evidence_id": root_id,
             "missing_parent_ids": missing_parent_ids,
             "warnings": lineage_warnings,
-            "nodes": [_evidence_to_response(db, n).model_dump(mode="json") for n in nodes],
-            "edges": [_edge_to_response(db, e).model_dump(mode="json") for e in edges],
+            "nodes": [n_resp.model_dump(mode="json") for n_resp in _evidence_items_to_responses(db, nodes)],
+            "edges": [e_resp.model_dump(mode="json") for e_resp in _edges_to_responses(db, edges)],
         },
         "custody_history": [
             {
@@ -1379,8 +1416,8 @@ def get_evidence_lineage_graph(
     root_id, nodes, edges, missing_parent_ids, warnings = _collect_lineage_bundle(db, ev)
     return LineageGraphResponse(
         root_evidence_id=root_id,
-        nodes=[_evidence_to_response(db, n) for n in nodes],
-        edges=[_edge_to_response(db, e) for e in edges],
+        nodes=_evidence_items_to_responses(db, nodes),
+        edges=_edges_to_responses(db, edges),
         missing_parent_ids=missing_parent_ids,
         warnings=warnings,
     )
@@ -1397,4 +1434,4 @@ def list_lineage_edges(
         .where(EvidenceLineage.child_evidence_id.in_(auth_ev_ids))
         .order_by(EvidenceLineage.created_at.desc())
     ).scalars().all()
-    return [_edge_to_response(db, e) for e in edges]
+    return _edges_to_responses(db, edges)

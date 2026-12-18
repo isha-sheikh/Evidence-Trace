@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { FilePlus2, Lock, UploadCloud, X } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { trackEvent } from "../lib/analytics";
 import type { EvidenceItem, ForensicCase } from "../types";
 
@@ -21,8 +21,8 @@ interface BatchUploadResponse {
 export function EvidenceRegisterPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [cases, setCases] = useState<ForensicCase[]>([]);
-  const [loadingCases, setLoadingCases] = useState(true);
+  const [cases, setCases] = useState<ForensicCase[]>(() => api.peek<ForensicCase[]>("/cases") ?? []);
+  const [loadingCases, setLoadingCases] = useState<boolean>(() => !api.peek<ForensicCase[]>("/cases"));
   const [caseId, setCaseId] = useState(params.get("caseId") || "");
   const [title, setTitle] = useState("");
   const [evidenceType, setEvidenceType] = useState("document");
@@ -36,17 +36,27 @@ export function EvidenceRegisterPage() {
   const [failedItems, setFailedItems] = useState<{ filename: string; detail: string }[]>([]);
 
   useEffect(() => {
+    const controller = new AbortController();
     api
-      .get<ForensicCase[]>("/cases")
+      .get<ForensicCase[]>("/cases", { signal: controller.signal })
       .then((list) => {
         const openCases = list.filter((c) => c.status !== "CLOSED");
         setCases(list);
-        if (!caseId && openCases.length > 0) setCaseId(openCases[0].id);
-        else if (!caseId && list.length > 0) setCaseId(list[0].id);
+        setCaseId((prev) => {
+          if (prev) return prev;
+          if (openCases.length > 0) return openCases[0].id;
+          return list[0]?.id || "";
+        });
       })
-      .catch((err) => setError(err instanceof ApiError ? err.detail : "Failed to load cases."))
-      .finally(() => setLoadingCases(false));
-  }, [caseId]);
+      .catch((err) => {
+        if (isRequestAborted(err)) return;
+        setError(err instanceof ApiError ? err.detail : "Failed to load cases.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingCases(false);
+      });
+    return () => controller.abort();
+  }, []);
 
   const handleFileChange = (selected: FileList | null) => {
     if (!selected || selected.length === 0) return;

@@ -34,23 +34,40 @@ from app.services.pdf_report import DISCLAIMER_TEXT, ForensicPdfBuilder, PdfSect
 router = APIRouter(prefix="/audit", tags=["Access Audit"])
 
 
+def _audits_to_responses(db: Session, rows: list[AccessAuditLog]) -> list[AccessAuditResponse]:
+    if not rows:
+        return []
+    ev_ids = {r.evidence_id for r in rows}
+    user_ids = {r.user_id for r in rows}
+    ev_by_id = {
+        ev.id: ev
+        for ev in db.execute(select(EvidenceItem).where(EvidenceItem.id.in_(ev_ids))).scalars().all()
+    }
+    users_by_id = {
+        u.id: u
+        for u in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()
+    }
+    return [
+        AccessAuditResponse(
+            id=row.id,
+            evidence_id=row.evidence_id,
+            evidence_code=ev_by_id[row.evidence_id].evidence_code if row.evidence_id in ev_by_id else None,
+            user_id=row.user_id,
+            user_name=users_by_id[row.user_id].full_name if row.user_id in users_by_id else None,
+            user_email=users_by_id[row.user_id].email if row.user_id in users_by_id else None,
+            action=row.action,
+            ip_address=row.ip_address,
+            metadata_json=row.metadata_json,
+            blockchain_tx_id=row.blockchain_tx_id,
+            blockchain_mode=row.blockchain_mode,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
 def _audit_to_response(db: Session, row: AccessAuditLog) -> AccessAuditResponse:
-    ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == row.evidence_id)).scalar_one_or_none()
-    user = db.execute(select(User).where(User.id == row.user_id)).scalar_one_or_none()
-    return AccessAuditResponse(
-        id=row.id,
-        evidence_id=row.evidence_id,
-        evidence_code=ev.evidence_code if ev else None,
-        user_id=row.user_id,
-        user_name=user.full_name if user else None,
-        user_email=user.email if user else None,
-        action=row.action,
-        ip_address=row.ip_address,
-        metadata_json=row.metadata_json,
-        blockchain_tx_id=row.blockchain_tx_id,
-        blockchain_mode=row.blockchain_mode,
-        created_at=row.created_at,
-    )
+    return _audits_to_responses(db, [row])[0]
 
 
 def _filtered_audit_rows(
@@ -80,7 +97,7 @@ def list_audit_logs(
     db: Session = Depends(get_db),
 ) -> list[AccessAuditResponse]:
     rows = _filtered_audit_rows(db, current_user, evidence_id, action)
-    return [_audit_to_response(db, r) for r in rows]
+    return _audits_to_responses(db, rows)
 
 
 @router.get("/export")
@@ -104,7 +121,7 @@ def export_audit_logs(
         )
         db.commit()
 
-    serialized = [_audit_to_response(db, r) for r in rows]
+    serialized = _audits_to_responses(db, rows)
     if fmt == "json":
         import json
 

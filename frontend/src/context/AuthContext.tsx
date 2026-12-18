@@ -63,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (email: string, password: string): Promise<User> => {
     sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+    api.invalidate();
     const res = await api.post<{ access_token: string; user: User }>("/auth/login", {
       email,
       password,
@@ -82,6 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // always clear local session even if token already expired
     } finally {
       sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+      api.invalidate();
       setSessionHint(false);
       setStoredToken(null);
       setUser(null);

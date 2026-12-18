@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import Integer, String, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import authorized_evidence_ids_stmt, get_current_user
@@ -51,28 +51,31 @@ def get_dashboard_summary(
         )
         ev_filter = authorized_evidence_ids_stmt(current_user)
 
-    total_cases = db.execute(select(func.count(ForensicCase.id)).where(ForensicCase.id.in_(case_filter))).scalar_one()
-    active_cases = db.execute(
-        select(func.count(ForensicCase.id)).where(
-            ForensicCase.id.in_(case_filter),
-            ForensicCase.status.in_(["OPEN", "IN_PROGRESS", "UNDER_REVIEW"]),
-        )
-    ).scalar_one()
-    closed_cases = db.execute(
-        select(func.count(ForensicCase.id)).where(
-            ForensicCase.id.in_(case_filter),
-            ForensicCase.status == "CLOSED",
-        )
-    ).scalar_one()
+    case_counts = db.execute(
+        select(
+            func.count(ForensicCase.id),
+            func.coalesce(
+                func.sum(case((ForensicCase.status.in_(["OPEN", "IN_PROGRESS", "UNDER_REVIEW"]), 1), else_=0)),
+                0,
+            ),
+            func.coalesce(func.sum(case((ForensicCase.status == "CLOSED", 1), else_=0)), 0),
+        ).where(ForensicCase.id.in_(case_filter))
+    ).one()
+    total_cases = int(case_counts[0] or 0)
+    active_cases = int(case_counts[1] or 0)
+    closed_cases = int(case_counts[2] or 0)
 
-    total_evidence = db.execute(select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter))).scalar_one()
-    original_evidence = db.execute(
-        select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter), EvidenceItem.generation == 0)
-    ).scalar_one()
+    ev_counts = db.execute(
+        select(
+            func.count(EvidenceItem.id),
+            func.coalesce(func.sum(case((EvidenceItem.generation == 0, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((EvidenceItem.legal_hold.is_(True), 1), else_=0)), 0),
+        ).where(EvidenceItem.id.in_(ev_filter))
+    ).one()
+    total_evidence = int(ev_counts[0] or 0)
+    original_evidence = int(ev_counts[1] or 0)
     derivative_evidence = total_evidence - original_evidence
-    legal_hold_count = db.execute(
-        select(func.count(EvidenceItem.id)).where(EvidenceItem.id.in_(ev_filter), EvidenceItem.legal_hold.is_(True))
-    ).scalar_one()
+    legal_hold_count = int(ev_counts[2] or 0)
 
     pending_transfers = db.execute(
         select(func.count(CustodyEvent.id)).where(
@@ -84,18 +87,14 @@ def get_dashboard_summary(
         )
     ).scalar_one()
 
-    verified_match_count = db.execute(
-        select(func.count(VerificationLog.id)).where(
-            VerificationLog.evidence_id.in_(ev_filter),
-            VerificationLog.result == "VERIFIED_MATCH",
-        )
-    ).scalar_one()
-    verified_mismatch_count = db.execute(
-        select(func.count(VerificationLog.id)).where(
-            VerificationLog.evidence_id.in_(ev_filter),
-            VerificationLog.result == "MISMATCH_MODIFIED",
-        )
-    ).scalar_one()
+    ver_counts = db.execute(
+        select(
+            func.coalesce(func.sum(case((VerificationLog.result == "VERIFIED_MATCH", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((VerificationLog.result == "MISMATCH_MODIFIED", 1), else_=0)), 0),
+        ).where(VerificationLog.evidence_id.in_(ev_filter))
+    ).one()
+    verified_match_count = int(ver_counts[0] or 0)
+    verified_mismatch_count = int(ver_counts[1] or 0)
 
     lineage_links_count = db.execute(
         select(func.count(EvidenceLineage.id)).where(EvidenceLineage.child_evidence_id.in_(ev_filter))
@@ -125,38 +124,56 @@ def get_dashboard_summary(
         .order_by(AccessAuditLog.created_at.desc())
         .limit(8)
     ).scalars().all()
-    recent_activity = []
-    for log in recent_audits:
-        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == log.evidence_id)).scalar_one_or_none()
-        u = db.execute(select(User).where(User.id == log.user_id)).scalar_one_or_none()
-        recent_activity.append({
-            "id": log.id,
-            "action": log.action,
-            "evidence_id": log.evidence_id,
-            "evidence_code": ev.evidence_code if ev else None,
-            "user_name": u.full_name if u else None,
-            "blockchain_tx_id": log.blockchain_tx_id,
-            "blockchain_mode": log.blockchain_mode,
-            "created_at": format_utc_iso(log.created_at),
-        })
-
     recent_verifies = db.execute(
         select(VerificationLog)
         .where(VerificationLog.evidence_id.in_(ev_filter))
         .order_by(VerificationLog.created_at.desc())
         .limit(5)
     ).scalars().all()
-    verification_feed = []
-    for v in recent_verifies:
-        ev = db.execute(select(EvidenceItem).where(EvidenceItem.id == v.evidence_id)).scalar_one_or_none()
-        verification_feed.append({
+
+    batch_ev_ids = {log.evidence_id for log in recent_audits} | {v.evidence_id for v in recent_verifies}
+    batch_user_ids = {log.user_id for log in recent_audits}
+    ev_by_id = (
+        {
+            ev.id: ev
+            for ev in db.execute(select(EvidenceItem).where(EvidenceItem.id.in_(batch_ev_ids))).scalars().all()
+        }
+        if batch_ev_ids
+        else {}
+    )
+    users_by_id = (
+        {
+            u.id: u
+            for u in db.execute(select(User).where(User.id.in_(batch_user_ids))).scalars().all()
+        }
+        if batch_user_ids
+        else {}
+    )
+
+    recent_activity = [
+        {
+            "id": log.id,
+            "action": log.action,
+            "evidence_id": log.evidence_id,
+            "evidence_code": ev_by_id[log.evidence_id].evidence_code if log.evidence_id in ev_by_id else None,
+            "user_name": users_by_id[log.user_id].full_name if log.user_id in users_by_id else None,
+            "blockchain_tx_id": log.blockchain_tx_id,
+            "blockchain_mode": log.blockchain_mode,
+            "created_at": format_utc_iso(log.created_at),
+        }
+        for log in recent_audits
+    ]
+    verification_feed = [
+        {
             "id": v.id,
             "evidence_id": v.evidence_id,
-            "evidence_code": ev.evidence_code if ev else None,
+            "evidence_code": ev_by_id[v.evidence_id].evidence_code if v.evidence_id in ev_by_id else None,
             "result": v.result,
             "computed_sha256": v.computed_sha256,
             "created_at": format_utc_iso(v.created_at),
-        })
+        }
+        for v in recent_verifies
+    ]
 
     if is_privileged:
         total_blockchain_tx = db.execute(select(func.count(BlockchainTransaction.id))).scalar_one()
@@ -206,7 +223,7 @@ def get_dashboard_summary(
             )
         ).scalar_one()
     )
-    storage_health = EvidenceStorageService().check_health()
+    storage_health = EvidenceStorageService().check_health(db=db)
 
     return {
         "metrics": {

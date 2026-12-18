@@ -25,28 +25,44 @@ from app.services.blockchain import BlockchainService
 router = APIRouter(prefix="/custody", tags=["Chain of Custody"])
 
 
+def _custody_events_to_responses(db: Session, events: list[CustodyEvent]) -> list[CustodyEventResponse]:
+    if not events:
+        return []
+    ev_ids = {row.evidence_id for row in events}
+    user_ids = {row.sender_id for row in events} | {row.receiver_id for row in events}
+    ev_by_id = {
+        e.id: e
+        for e in db.execute(select(EvidenceItem).where(EvidenceItem.id.in_(ev_ids))).scalars().all()
+    }
+    users_by_id = {
+        u.id: u
+        for u in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()
+    }
+    return [
+        CustodyEventResponse(
+            id=ev_row.id,
+            evidence_id=ev_row.evidence_id,
+            evidence_code=ev_by_id[ev_row.evidence_id].evidence_code if ev_row.evidence_id in ev_by_id else None,
+            evidence_title=ev_by_id[ev_row.evidence_id].title if ev_row.evidence_id in ev_by_id else None,
+            sender_id=ev_row.sender_id,
+            sender_name=users_by_id[ev_row.sender_id].full_name if ev_row.sender_id in users_by_id else None,
+            receiver_id=ev_row.receiver_id,
+            receiver_name=users_by_id[ev_row.receiver_id].full_name if ev_row.receiver_id in users_by_id else None,
+            location=ev_row.location,
+            purpose=ev_row.purpose,
+            status=ev_row.status,
+            acknowledged_at=ev_row.acknowledged_at,
+            acknowledgement_note=ev_row.acknowledgement_note,
+            blockchain_tx_id=ev_row.blockchain_tx_id,
+            blockchain_mode=ev_row.blockchain_mode,
+            created_at=ev_row.created_at,
+        )
+        for ev_row in events
+    ]
+
+
 def _custody_to_response(db: Session, ev_row: CustodyEvent) -> CustodyEventResponse:
-    evidence = db.execute(select(EvidenceItem).where(EvidenceItem.id == ev_row.evidence_id)).scalar_one_or_none()
-    sender = db.execute(select(User).where(User.id == ev_row.sender_id)).scalar_one_or_none()
-    receiver = db.execute(select(User).where(User.id == ev_row.receiver_id)).scalar_one_or_none()
-    return CustodyEventResponse(
-        id=ev_row.id,
-        evidence_id=ev_row.evidence_id,
-        evidence_code=evidence.evidence_code if evidence else None,
-        evidence_title=evidence.title if evidence else None,
-        sender_id=ev_row.sender_id,
-        sender_name=sender.full_name if sender else None,
-        receiver_id=ev_row.receiver_id,
-        receiver_name=receiver.full_name if receiver else None,
-        location=ev_row.location,
-        purpose=ev_row.purpose,
-        status=ev_row.status,
-        acknowledged_at=ev_row.acknowledged_at,
-        acknowledgement_note=ev_row.acknowledgement_note,
-        blockchain_tx_id=ev_row.blockchain_tx_id,
-        blockchain_mode=ev_row.blockchain_mode,
-        created_at=ev_row.created_at,
-    )
+    return _custody_events_to_responses(db, [ev_row])[0]
 
 
 @router.get("", response_model=list[CustodyEventResponse])
@@ -72,7 +88,7 @@ def list_custody_events(
     if status_filter:
         stmt = stmt.where(CustodyEvent.status == status_filter)
     events = db.execute(stmt.order_by(CustodyEvent.created_at.desc())).scalars().all()
-    return [_custody_to_response(db, c) for c in events]
+    return _custody_events_to_responses(db, events)
 
 
 @router.post("/transfer", response_model=CustodyEventResponse, status_code=status.HTTP_201_CREATED)

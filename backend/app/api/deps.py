@@ -52,12 +52,22 @@ def get_current_user(
     if not jti or not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed token.")
 
-    revoked = db.execute(select(RevokedToken).where(RevokedToken.jti == jti)).scalar_one_or_none()
-    if revoked is not None:
+    revoked_subq = select(RevokedToken.jti).where(RevokedToken.jti == jti).limit(1).scalar_subquery()
+    row = db.execute(
+        select(User, revoked_subq.label("revoked_jti")).where(User.id == user_id)
+    ).first()
+    if row is None:
+        # Still check token revocation when user record is absent
+        revoked = db.execute(select(RevokedToken.jti).where(RevokedToken.jti == jti).limit(1)).scalar_one_or_none()
+        if revoked is not None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been invalidated.")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or unavailable.")
+
+    user, revoked_jti = row
+    if revoked_jti is not None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been invalidated.")
 
-    user = db.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
-    if user is None or not user.is_active or user.is_deleted:
+    if not user.is_active or user.is_deleted:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or unavailable.")
 
     if user.tokens_valid_after is not None and iat is not None:

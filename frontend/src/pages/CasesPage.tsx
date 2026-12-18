@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Clock,
@@ -18,7 +18,7 @@ import {
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, LoadingState, SuccessAlert } from "../components/ui/Primitives";
 import { useAuth } from "../context/AuthContext";
-import { api, ApiError, notifyNotificationsUpdated } from "../lib/api";
+import { api, ApiError, isRequestAborted, notifyNotificationsUpdated } from "../lib/api";
 import { appendTimezoneParams, formatBytes, formatDateTime } from "../lib/format";
 import { canCloseCase, canCreateCase, canDeleteEmptyCase, canEditCase, isAdmin } from "../lib/roles";
 import type { CaseDocument, CaseNote, CaseTimelineEvent, DirectoryUser, ForensicCase } from "../types";
@@ -37,9 +37,9 @@ type CaseWorkspaceTab = "notes" | "documents" | "timeline";
 
 export function CasesPage() {
   const { user } = useAuth();
-  const [cases, setCases] = useState<ForensicCase[]>([]);
-  const [directory, setDirectory] = useState<DirectoryUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [cases, setCases] = useState<ForensicCase[]>(() => api.peek<ForensicCase[]>("/cases") ?? []);
+  const [directory, setDirectory] = useState<DirectoryUser[]>(() => api.peek<DirectoryUser[]>("/users/directory") ?? []);
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<ForensicCase[]>("/cases"));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -89,25 +89,33 @@ export function CasesPage() {
   const [docType, setDocType] = useState("AUTHORIZATION");
   const [docFile, setDocFile] = useState<File | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (force = false, signal?: AbortSignal) => {
+    if (force || !api.peek<ForensicCase[]>("/cases")) {
+      setLoading(true);
+    }
+    setError(null);
     try {
       const [caseList, dirList] = await Promise.all([
-        api.get<ForensicCase[]>("/cases"),
-        api.get<DirectoryUser[]>("/users/directory"),
+        api.get<ForensicCase[]>("/cases", { force, signal }),
+        api.get<DirectoryUser[]>("/users/directory", { ttlMs: 60_000, force, signal }),
       ]);
       setCases(caseList);
       setDirectory(dirList);
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load cases.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void loadData();
-  }, []);
+    const controller = new AbortController();
+    void loadData(false, controller.signal);
+    return () => controller.abort();
+  }, [loadData]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -395,7 +403,7 @@ export function CasesPage() {
 
   return (
     <AppShell title="Cases Management" subtitle="Organize forensic investigations, incident records, notes, authorization documents, and closure workflows">
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => void loadData(true)} />
       <SuccessAlert message={success} />
 
       {allowCreate && (
@@ -568,7 +576,7 @@ export function CasesPage() {
         </Card>
       )}
 
-      {loading ? (
+      {loading && cases.length === 0 ? (
         <LoadingState />
       ) : cases.length === 0 ? (
         <EmptyState

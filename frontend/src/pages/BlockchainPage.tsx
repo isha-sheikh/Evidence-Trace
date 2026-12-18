@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Blocks, CheckCircle2, ChevronDown, ChevronUp, ShieldAlert } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { Badge, Card, EmptyState, ErrorAlert, HashPill, LoadingState, ModeBadge } from "../components/ui/Primitives";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, isRequestAborted } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { BlockchainStatus, BlockchainTransaction } from "../types";
 
@@ -29,40 +29,52 @@ interface FabricHealth {
 }
 
 export function BlockchainPage() {
-  const [status, setStatus] = useState<BlockchainStatus | null>(null);
-  const [fabricHealth, setFabricHealth] = useState<FabricHealth | null>(null);
-  const [txs, setTxs] = useState<BlockchainTransaction[]>([]);
+  const [status, setStatus] = useState<BlockchainStatus | null>(() => api.peek<BlockchainStatus>("/blockchain/status") ?? null);
+  const [fabricHealth, setFabricHealth] = useState<FabricHealth | null>(
+    () => api.peek<FabricHealth>("/blockchain/fabric/health") ?? null
+  );
+  const [txs, setTxs] = useState<BlockchainTransaction[]>(
+    () => api.peek<BlockchainTransaction[]>("/blockchain/transactions") ?? []
+  );
   const [eventFilter, setEventFilter] = useState("");
   const [modeFilter, setModeFilter] = useState("");
   const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !api.peek<BlockchainTransaction[]>("/blockchain/transactions"));
   const [error, setError] = useState<string | null>(null);
 
-  const loadLedger = useCallback(async (evType: string, mode: string) => {
-    setLoading(true);
+  const loadLedger = useCallback(async (evType: string, mode: string, force = false, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (evType) qs.set("event_type", evType);
+    if (mode) qs.set("mode", mode);
+    const q = qs.toString() ? `?${qs.toString()}` : "";
+    const txPath = `/blockchain/transactions${q}`;
+    if (force || !api.peek<BlockchainTransaction[]>(txPath)) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const qs = new URLSearchParams();
-      if (evType) qs.set("event_type", evType);
-      if (mode) qs.set("mode", mode);
-      const q = qs.toString() ? `?${qs.toString()}` : "";
       const [st, list, fHealth] = await Promise.all([
-        api.get<BlockchainStatus>("/blockchain/status"),
-        api.get<BlockchainTransaction[]>(`/blockchain/transactions${q}`),
-        api.get<FabricHealth>("/blockchain/fabric/health").catch(() => null),
+        api.get<BlockchainStatus>("/blockchain/status", { force, signal }),
+        api.get<BlockchainTransaction[]>(txPath, { force, signal }),
+        api.get<FabricHealth>("/blockchain/fabric/health", { ttlMs: 60_000, force, signal }).catch(() => null),
       ]);
       setStatus(st);
       setTxs(list);
       setFabricHealth(fHealth);
     } catch (err) {
+      if (isRequestAborted(err)) return;
       setError(err instanceof ApiError ? err.detail : "Failed to load blockchain ledger.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadLedger(eventFilter, modeFilter);
+    const controller = new AbortController();
+    void loadLedger(eventFilter, modeFilter, false, controller.signal);
+    return () => controller.abort();
   }, [eventFilter, modeFilter, loadLedger]);
 
   return (
@@ -71,7 +83,7 @@ export function BlockchainPage() {
       subtitle="Hyperledger Fabric chaincode audit ledger and cryptographic chain integrity verification"
       actions={status && <ModeBadge mode={status.configured_mode} />}
     >
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={() => void loadLedger(eventFilter, modeFilter, true)} />
 
       {status && (
         <Card glow className="space-y-3">
@@ -141,7 +153,7 @@ export function BlockchainPage() {
         </select>
       </div>
 
-      {loading ? (
+      {loading && txs.length === 0 ? (
         <LoadingState />
       ) : txs.length === 0 ? (
         <EmptyState
